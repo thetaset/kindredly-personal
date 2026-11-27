@@ -17,18 +17,20 @@ Kindredly Personal Edition is a free, open-source, and self-hosted version of ou
 ## Requirements
 - docker (https://docs.docker.com/get-docker/)
 - docker-compose (https://docs.docker.com/compose/); the scripts call the `docker-compose` command, which Docker Desktop includes
-- Ports 4444, 3000 and 5435 free on the computer that runs the server
+- Ports 4444 and 3000 free on the computer that runs the server
 
 ## Installation
 1. Clone the repository: `git clone https://github.com/thetaset/kindredly-personal.git`
 1. Enter it: `cd kindredly-personal`
 1. Run `./build_docker_personal.sh`. The first build takes a while; it also downloads the browser and web-app bundles from the release named in `kindredly-server-personal/data/downloads/RELEASE`.
-1. Run `./start_server_personal.sh`. This also runs the database migrations.
+1. Run `./start_server_personal.sh`. This also runs the database migrations. On its first start it makes this server's own secrets in `~/kindredly-personal-data/personal.env`.
 1. Visit http://localhost:4444 and create the first account (email is optional). Press ctrl+c to stop the server.
 
 The web app is built for `http://localhost:4444`, so use it on the computer running Docker. To use Kindredly from another device, install the browser extension and point it at this computer (see below).
 
 Your data lives in two places: uploaded files in `~/kindredly-personal-data`, and the database in the `kindredly_postgres` Docker volume. Stop the server before you copy either.
+
+**Back up `~/kindredly-personal-data/personal.env` with the database.** It holds the keys the server encrypts stored passwords and recovery keys with, and the secret that signs everyone's sign-in. Without it the database can't be read. Keep it private: anyone with it can sign in as anyone on this server.
 
 To add another family, sign in as the person who set up the server and open **Settings → Families on this server** for a sign-up link.
 
@@ -40,6 +42,14 @@ git pull
 ./start_server_personal.sh
 ```
 The database migrations run as part of the start, and your data is kept. The server tells the admin on Home when a newer version is available.
+
+### Updating from a version without `personal.env`
+Earlier versions used the same secrets on every install, published in this repository, and let any computer on the network reach the database on port 5435. The first start after this update fixes both:
+- It makes `~/kindredly-personal-data/personal.env` with new secrets, and keeps what your data needs: your password salt, the old storage key (to read what was written with it), and the key linked Companion computers trust. Devices already signed in stay signed in.
+- It writes the stored password copies and recovery keys again with the new key. The values it replaced are kept in the `storage_key_backup` table.
+- It changes the database password, and the database is no longer published on port 5435.
+
+Back up `personal.env` once the server is running.
 
 ## Browser Extensions Setup
 1. Install the browser extension from https://kindredly.ai/download.
@@ -53,7 +63,7 @@ The database migrations run as part of the start, and your data is kept. The ser
 ## Email (optional)
 Kindredly Personal sends invitation and password-reset email. Without a mail server it drops those messages and logs a warning for each; you can still make sign-up and password-reset links in **Settings → Families on this server**.
 
-To send email, add these to both the `kindredly-server-personal` and `kindredly-task-server` services in `docker-compose-personal.yml`:
+To send email, add these to `~/kindredly-personal-data/personal.env`, one `NAME=value` per line, and start the server again:
 
 | Variable | Value |
 |---|---|
@@ -63,7 +73,10 @@ To send email, add these to both the `kindredly-server-personal` and `kindredly-
 | `SMTP_USER` / `SMTP_PASSWORD` | leave both empty for a relay that needs no login |
 | `SMTP_FROM` | the address messages come from |
 
-`docker-compose-personal.yml` is tracked, so keep a copy of these edits; `git pull` may ask you to merge them on the next update.
+`personal.env` is not part of the repository, so `git pull` never touches these settings.
+
+## Admin console
+The admin console is off. To turn it on, add `ADMIN_CONSOLE_ENABLED=true` to `personal.env` and start the server again; its password is `ADMIN_CONSOLE_PASSWORD` in the same file.
 
 ## Current Limitations
 These apply only to the personal edition; we plan to address them:
