@@ -134,6 +134,23 @@ export type ClassifierVersion = {
   youtubeGenres?: ClassifierYouTubeGenre[];
 };
 
+/**
+ * A version's optional fields, in the order the server writes them after the required ones. The
+ * server copies only these, so a field missing here is dropped from every saved version: the
+ * YouTube channels and categories were, from CLS-22 until 2026-11-30.
+ */
+export const OPTIONAL_VERSION_FIELDS = ['topics', 'youtubeChannels', 'youtubeGenres'] as const;
+
+type OptionalVersionField = {
+  // `{}` fits a property only when it is optional, with or without strict null checks.
+  [K in keyof ClassifierVersion]-?: {} extends Pick<ClassifierVersion, K> ? K : never;
+}[keyof ClassifierVersion];
+type AssertTrue<T extends true> = T;
+/** Fails to compile while an optional field of `ClassifierVersion` is missing from `OPTIONAL_VERSION_FIELDS`. */
+export type EveryOptionalVersionFieldListed = AssertTrue<
+  [Exclude<OptionalVersionField, (typeof OPTIONAL_VERSION_FIELDS)[number]>] extends [never] ? true : false
+>;
+
 const THRESHOLD_KEYS: Array<keyof ClassifierThresholds> = [
   'embeddingMinScore',
   'ruleMinScore',

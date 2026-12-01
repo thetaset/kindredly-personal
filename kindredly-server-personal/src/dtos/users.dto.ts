@@ -2,6 +2,13 @@ import {IsBoolean, IsEmail, IsObject, IsOptional, IsString} from 'class-validato
 import {LoginType, UserType} from 'tset-sharedlib/shared.types';
 
 export class CreateUserDto {
+  /**
+   * Whether Google or Apple verified `email` (SEC-26). Set only by the server's provider check, never
+   * read from a request: the request validation refuses a sent one, as it has no validator. `declare`,
+   * so instances don't carry the field and fail that same check.
+   */
+  declare emailVerified?: boolean;
+
   @IsOptional()
   public username: string;
 

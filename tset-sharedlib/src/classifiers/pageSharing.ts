@@ -7,12 +7,14 @@ import type { EduValue } from '../content.types';
  *
  * Left out:
  * - anything but an http(s) address;
- * - email, chat, document, calendar, payment and sign-in sites;
+ * - email, chat, document, calendar, payment and sign-in sites, and Kindredly's own;
+ * - a machine on the person's own network (localhost, 127.0.0.1, 192.168.…, a .local name);
+ * - a sign-in, sign-up, account, admin or checkout page, by its address;
  * - a page that shows a Sign out link: the person is signed in, so the page may be about them;
  * - an address that carries personal details (a token, a session, an email address, an account id);
- * - a search results page: what someone typed is theirs.
+ * - a search engine's pages: what someone typed is theirs, and its home page shows their account.
  *
- * A page that is kept carries only its address, title, description, text, the Category the app gave
+ * An email address in a kept page's words is replaced by [email]. A page that is kept carries only its address, title, description, text, the Category the app gave
  * it and where that Category came from: never whose it was, when it was visited, or on which device.
  */
 
@@ -84,7 +86,35 @@ const PERSONAL_HOSTS = [
   'venmo.com',
   'mail.yahoo.com',
   'mail.proton.me',
+  // Kindredly's own sites, and the AI consoles beside claude.ai: never a page a family browses.
+  'kindredly.ai',
+  'thetaset.com',
+  'claude.com',
 ];
+
+/**
+ * Search engines, the site itself rather than its other services (translate.google.com stays): a
+ * results page holds what someone typed, and the home page shows the signed-in account (HAT-1425).
+ */
+const SEARCH_HOST = /^(google|bing|duckduckgo|yahoo|ecosia|startpage|kiddle)\.[a-z.]+$|^search\.brave\.com$/i;
+
+/** A machine on the person's own network, or an address typed as numbers: never a public page. */
+const PRIVATE_HOST = /^(localhost|.*\.(localhost|local|lan|internal|home\.arpa)|\d{1,3}(\.\d{1,3}){3}|\[[0-9a-f:.]+\])$/i;
+
+/** Path parts that sign someone in, hold their account, or run a site's administration. */
+const PERSONAL_PATH_PARTS = new Set([
+  'login', 'log-in', 'logout', 'log-out', 'signin', 'sign-in', 'signout', 'sign-out', 'signup', 'sign-up',
+  'register', 'oauth', 'oauth2', 'auth', 'sso', 'admin', 'account', 'accounts', 'settings', 'password',
+  'checkout', 'cart', 'billing',
+]);
+
+/** An email address in the page's words. A YouTube handle (@name) has no domain, so it isn't one. */
+const EMAIL_IN_TEXT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+
+/** The words with every email address taken out: a footer's contact address, or a signed-in name. */
+function withoutEmails(value: string): string {
+  return value.replace(EMAIL_IN_TEXT, '[email]');
+}
 
 /** Sub-sites that are a person's own wherever they appear: mail.x, accounts.x, login.x. */
 const PERSONAL_SUBDOMAIN = /^(mail|webmail|accounts?|login|signin|auth|sso|id|secure|my|portal|app|dashboard|billing|checkout)\./i;
@@ -106,8 +136,16 @@ const TRACKING_PARAM = /^(utm_|fbclid$|gclid$|mc_|ref$|ref_|igshid$|si$)/i;
 
 function isPersonalHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^www\./, '');
-  if (PERSONAL_SUBDOMAIN.test(host)) return true;
+  if (PERSONAL_SUBDOMAIN.test(host) || SEARCH_HOST.test(host) || PRIVATE_HOST.test(host)) return true;
   return PERSONAL_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
+}
+
+/** Whether a path part, without its extension (admin.html), signs someone in or holds their account. */
+function isPersonalPath(path: string): boolean {
+  return path
+    .toLowerCase()
+    .split('/')
+    .some((part) => PERSONAL_PATH_PARTS.has(part.replace(/\.[a-z0-9]+$/, '')));
 }
 
 /**
@@ -140,7 +178,7 @@ export function shareableAddress(raw: string): string | null {
     // keep it as written
   }
   // A YouTube handle (/@name) is public; an email address in the path is not.
-  if (EMAIL_IN_PATH.test(path)) return null;
+  if (EMAIL_IN_PATH.test(path) || isPersonalPath(path)) return null;
   u.hash = '';
   return u.toString();
 }
@@ -155,12 +193,12 @@ export function sharedPageFrom(raw: unknown): SharedPage | null {
   const page = raw as Record<string, unknown>;
   const url = typeof page.url === 'string' ? shareableAddress(page.url) : null;
   if (!url) return null;
-  const title = clean(page.title, MAX_TITLE_CHARS);
-  const description = clean(page.description, MAX_DESCRIPTION_CHARS);
+  const title = withoutEmails(clean(page.title, MAX_TITLE_CHARS));
+  const description = withoutEmails(clean(page.description, MAX_DESCRIPTION_CHARS));
   // Read the whole text for a Sign out link before it is cut, so a footer link still counts.
   const fullText = typeof page.text === 'string' ? page.text : '';
   if (SIGNED_IN.test(fullText) || SIGNED_IN.test(title)) return null;
-  const text = clean(fullText, MAX_SHARED_TEXT_CHARS);
+  const text = withoutEmails(clean(fullText, MAX_SHARED_TEXT_CHARS));
   if (!title && !text) return null;
   const eduValue = typeof page.eduValue === 'string' && EDU_VALUES.has(page.eduValue) ? (page.eduValue as EduValue) : null;
   const categoryFrom =

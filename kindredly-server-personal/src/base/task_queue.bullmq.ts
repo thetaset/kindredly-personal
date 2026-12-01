@@ -1,6 +1,6 @@
 import {Job, Queue, QueueEvents, RedisOptions} from 'bullmq';
-import {config} from '@/config';
 import {EnqueueOptions, TaskQueue} from './task_queue';
+import {redisConnectionOptions} from './redis_options';
 
 /**
  * The `cloud` queue: BullMQ on Redis, worked by the separate task-server.
@@ -35,7 +35,7 @@ export class BullMqTaskQueue implements TaskQueue {
   private events: QueueEvents | null = null;
 
   private connection(): RedisOptions {
-    return {host: config.redis.host, port: config.redis.port as number};
+    return redisConnectionOptions();
   }
 
   private getQueue(): Queue {

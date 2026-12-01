@@ -7,6 +7,7 @@ import {UserActivityLogRepo} from '@/db/user_activity_log.repo';
 import {UserChangeLogRepo} from '@/db/user_changelog.repo';
 import {UserRepo} from '@/db/user.repo';
 import {HISTORY_RETENTION_CHOICES, effectiveHistoryRetentionDays} from 'tset-sharedlib/plan-policy';
+import {sharedPageFrom} from 'tset-sharedlib/classifiers/pageSharing';
 
 /** The floor for the system logs below. Activity history has its own rule: `purgeActivityHistory`. */
 const MIN_SAFE_RETENTION_DAYS = 30;
@@ -32,6 +33,16 @@ const CLASSIFICATION_SAMPLE_RETENTION_DAYS = 180;
  * counting. Only frozen ones: an unfrozen set is still being built and ages out like any other.
  */
 const KEPT_FROZEN_DATASET_ROLES = ['test', 'pinned'];
+
+/**
+ * A page someone labelled for training is kept, however old (founder, 2026-11-30, HAT-1425): a
+ * training set is only useful if it grows, and labelling it again costs. Pages only: an image
+ * filter's samples, and every unlabelled shared page, still go after the retention period.
+ */
+const KEPT_TRAINING_DATASET_ROLES = ['train', 'hard'];
+
+/** Shared pages re-checked per read in the daily re-check. */
+const SHARED_PAGES_PER_READ = 500;
 
 /**
  * An activity record is one device's day: its `createdAt` is when that day's record started, and
@@ -62,14 +73,25 @@ type PurgeTarget = {
   keep?: (query: any) => any;
 };
 
-/** Leaves out the samples of a frozen test or pinned set. */
+/** Leaves out the samples of a frozen test or pinned set, and of a set of labelled training pages. */
 function keepFrozenTestAndPinnedSets(query: any) {
   return query.whereNotExists(function (this: any) {
     this.select('classification_dataset._id')
       .from('classification_dataset')
       .whereRaw('"classification_dataset"."datasetId" = "classification_dataset_sample"."datasetId"')
-      .whereIn('classification_dataset.role', KEPT_FROZEN_DATASET_ROLES)
-      .andWhere('classification_dataset.frozen', true);
+      .where(function (this: any) {
+        this.where(function (this: any) {
+          this.whereIn('classification_dataset.role', KEPT_FROZEN_DATASET_ROLES).andWhere(
+            'classification_dataset.frozen',
+            true,
+          );
+        }).orWhere(function (this: any) {
+          this.whereIn('classification_dataset.role', KEPT_TRAINING_DATASET_ROLES).andWhere(
+            'classification_dataset.task',
+            'content',
+          );
+        });
+      });
   });
 }
 
@@ -144,6 +166,65 @@ export class DataRetentionService {
       throw new Error(`[DataRetentionService] activity cutoff too recent for ${days} days`);
     }
     return new Date(cutoffMs);
+  }
+
+  /**
+   * Every page families shared (CLS-19), checked again against today's `sharedPageFrom` (HAT-1425):
+   * a page the rule now leaves out is deleted, and one whose words it now changes (an email address
+   * taken out) is rewritten. So a rule made stricter later reaches the pages kept before it, as it
+   * did for the four private pages kept before 22070ee49.
+   */
+  async recheckSharedPages(): Promise<{table: string; deleted: number; rewritten: number}> {
+    let afterId = 0;
+    let deleted = 0;
+    let rewritten = 0;
+    for (;;) {
+      const rows = await this.classificationDatasetSampleRepo.listSharedPagesAfter(afterId, SHARED_PAGES_PER_READ);
+      if (!rows.length) break;
+      const leftOut: number[] = [];
+      for (const row of rows) {
+        afterId = row._id;
+        const details = row.details || {};
+        const stored = {
+          url: details.source?.url || '',
+          title: details.pageData?.pageTitle || '',
+          description: details.pageData?.description || '',
+          text: details.pageData?.extractedText || '',
+        };
+        const page = sharedPageFrom({
+          ...stored,
+          eduValue: details.classification?.eduValue,
+          categoryFrom: details.classification?.categoryFrom,
+        });
+        if (!page) {
+          leftOut.push(row._id);
+          continue;
+        }
+        if (
+          page.url !== stored.url ||
+          page.title !== stored.title ||
+          page.description !== stored.description ||
+          page.text !== stored.text
+        ) {
+          await this.classificationDatasetSampleRepo.updateWithId(row._id, {
+            details: {
+              ...details,
+              source: {...details.source, url: page.url},
+              pageData: {
+                ...details.pageData,
+                pageTitle: page.title,
+                description: page.description,
+                extractedText: page.text,
+              },
+            },
+          });
+          rewritten++;
+        }
+      }
+      deleted += await this.classificationDatasetSampleRepo.deleteByIds(leftOut);
+      if (rows.length < SHARED_PAGES_PER_READ) break;
+    }
+    return {table: 'classification_dataset_sample (shared pages re-checked)', deleted, rewritten};
   }
 
   /**
@@ -234,6 +315,7 @@ export class DataRetentionService {
     ];
 
     const results = [...(await this.purgeActivityHistory(nowMs))] as Array<{table: string; deleted: number}>;
+    results.push(await this.recheckSharedPages());
     for (const target of targets) {
       const result = await this.deleteWithSafetyGuard(target, nowMs, minSafeCutoff);
       results.push(result);

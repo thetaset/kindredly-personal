@@ -104,7 +104,7 @@ class PasskeyRoute implements Routes {
     this.router.post(
       '/auth/passkey/login',
       errorHelper(async (req: ApiReq<'/auth/passkey/login'>, res) => {
-        const authResponse = await this.passkeyService.loginWithPasskey(req.body);
+        const authResponse = await this.passkeyService.loginWithPasskey(req.body, req);
 
         res.json(authResponse);
       }),

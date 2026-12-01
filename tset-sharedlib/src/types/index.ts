@@ -30,6 +30,8 @@ export * from './desktop-status.types';
 // The Home copy: what the web app hands the native Home (PNH-4)
 export * from './home-copy.types';
 export * from './home-suggest.types';
+// The phone's native bottom bar (HAT-1402)
+export * from './native-bar.types';
 
 // Reason codes (precedence helpers)
 export * from './reason-code.utils';

@@ -88,15 +88,9 @@ export function generateToken() {
 // meant every encryptPassword/decryptPassword call threw at request time.
 //
 // The exactly-32-character case keeps the original raw-UTF-8 bytes so data already
-// stored under such a key still decrypts. Changing the key's *value* still makes
-// previously stored data unreadable, as it always has.
-function getEncryptionKey(): Uint8Array {
-  const key = config.passwordStorageEncryptionKey;
-
-  if (!key) {
-    throw new Error('PASSWORD_STORAGE_ENCRYPTION_KEY is not set.');
-  }
-
+// stored under such a key still decrypts. Changing the key's *value* makes previously
+// stored data unreadable unless the old value stays in PASSWORD_STORAGE_ENCRYPTION_KEYS_PREVIOUS.
+function keyBytes(key: string): Uint8Array {
   const raw = Buffer.from(key, 'utf8');
   if (raw.length === 32) {
     return new Uint8Array(raw);
@@ -105,32 +99,75 @@ function getEncryptionKey(): Uint8Array {
   return new Uint8Array(crypto.createHash('sha256').update(raw).digest());
 }
 
-export function encryptPassword(str: string) {
+/**
+ * The storage keys, primary first, then the read-only ones kept after a change of key (SEC-2), the
+ * way `verifyWithRing` keeps previous sign-in secrets. Writes always use the primary.
+ */
+function storageKeys(): string[] {
+  const primary = config.passwordStorageEncryptionKey;
+  if (!primary) {
+    throw new Error('PASSWORD_STORAGE_ENCRYPTION_KEY is not set.');
+  }
+  return [primary, ...(config.passwordStorageEncryptionKeysPrevious || [])].filter(
+    (key, index, all) => !!key && all.indexOf(key) === index,
+  );
+}
+
+/**
+ * The name a stored value carries of the key it was written with (`k`), so a read after a change of
+ * key goes straight to the right one. A hash prefix: it tells nothing about the key itself.
+ */
+export function storageKeyId(key: string): string {
+  return crypto.createHash('sha256').update(`kindredly-storage-key:${key}`).digest('hex').slice(0, 8);
+}
+
+export type StoredEncryptedValue = {iv: string; encryptedData: string; k?: string};
+
+export function encryptPassword(str: string): StoredEncryptedValue | null {
   if (!str) return null;
 
-  const key = getEncryptionKey();
+  const [primary] = storageKeys();
   const iv = Uint8Array.from(crypto.randomBytes(16));
 
-  const cipher = crypto.createCipheriv('aes-256-cbc', key, iv);
+  const cipher = crypto.createCipheriv('aes-256-cbc', keyBytes(primary), iv);
 
   let encryptedData = cipher.update(str, 'utf8', 'hex');
   encryptedData += cipher.final('hex');
 
-  return {iv: Buffer.from(iv).toString('hex'), encryptedData};
+  return {iv: Buffer.from(iv).toString('hex'), encryptedData, k: storageKeyId(primary)};
 }
 
-export function decryptPassword(pwdInfo: {iv: string; encryptedData: string}) {
+function decryptWith(key: string, pwdInfo: StoredEncryptedValue): string | null {
+  try {
+    const iv = Uint8Array.from(Buffer.from(pwdInfo.iv, 'hex'));
+    const decipher = crypto.createDecipheriv('aes-256-cbc', keyBytes(key), iv);
+    const bytes = Buffer.concat([decipher.update(Buffer.from(pwdInfo.encryptedData, 'hex')), decipher.final()]);
+    const text = bytes.toString('utf8');
+    // AES-CBC has no check of its own. A wrong key fails the padding check 255 times in 256; the
+    // rest give random bytes, which are almost never valid UTF-8, and every stored value is text.
+    return Buffer.from(text, 'utf8').equals(bytes) ? text : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A stored value and the key that opened it: the one it names first, then each key in turn, so a
+ * value written before a change of key (with no name) still opens. Throws when none does.
+ */
+export function readStoredValue(pwdInfo: StoredEncryptedValue): {value: string; keyId: string; primary: boolean} {
+  const keys = storageKeys();
+  const named = pwdInfo.k ? keys.filter((key) => storageKeyId(key) === pwdInfo.k) : [];
+  for (const key of [...named, ...keys.filter((key) => !named.includes(key))]) {
+    const value = decryptWith(key, pwdInfo);
+    if (value !== null) return {value, keyId: storageKeyId(key), primary: key === keys[0]};
+  }
+  throw new Error('The stored value does not open with any storage key');
+}
+
+export function decryptPassword(pwdInfo: StoredEncryptedValue) {
   if (!pwdInfo) return null;
-
-  const iv = Uint8Array.from(Buffer.from(pwdInfo.iv, 'hex'));
-  const key = getEncryptionKey();
-
-  const decipher = crypto.createDecipheriv('aes-256-cbc', key, iv);
-
-  let decryptedData = decipher.update(pwdInfo.encryptedData, 'hex', 'utf8');
-  decryptedData += decipher.final('utf8');
-
-  return decryptedData;
+  return readStoredValue(pwdInfo).value;
 }
 
 // export function encryptPasswordx(str: string) {

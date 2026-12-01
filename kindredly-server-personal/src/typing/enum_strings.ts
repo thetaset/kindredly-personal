@@ -114,6 +114,13 @@ export enum NotificationType {
    * daily, or off (HAT-655). Sent even when no child was active, saying so, with nothing to open.
    */
   ACTIVITY_REPORT = 'ACTIVITY_REPORT',
+
+  /**
+   * Your move in a family game (HAT-1384), sent by the device of whoever just played. Names the
+   * player and the game, never the move. One unread per game and person; at bedtime and in Family
+   * Downtime it goes to the bell without a push (`family_game.service.ts`).
+   */
+  FAMILY_GAME_TURN = 'FAMILY_GAME_TURN',
 }
 
 export enum EventRecordName {
@@ -122,10 +129,14 @@ export enum EventRecordName {
   ACCOUNT_INVITE = 'ACCOUNT_INVITE',
   SAVE_ITEM_FEEDBACK = 'SAVE_ITEM_FEEDBACK',
   FRIEND_INVITE = 'FRIEND_INVITE',
+  /** HAT-1436: which text model read an app's pages, sent once a day. */
+  CLASSIFIER_TEXT_MODEL = 'CLASSIFIER_TEXT_MODEL',
 }
 
 export enum EventRecordType {
   EXPLICIT = 'EXPLICIT',
+  /** Sent by an app on its own, with no one asking. */
+  AUTOMATIC = 'AUTOMATIC',
 }
 
 export enum NotificationMethod {
@@ -151,6 +162,7 @@ export enum TaskRunnerJobTypes {
   curationReviewAiDraft = 'curationReview.aiDraft',
   runDueCurationReviews = 'curationReview.runDue',
   runCatalogMonitor = 'catalogMonitor.run',
+  runClassifierLoopAlert = 'classifierLoop.alert',
   getBannerImageDataForUrl = 'getBannerImageDataForUrl',
   TASKRUNNER_TEST = 'TASKRUNNER_TEST',
   fetchMetadata = 'fetchMetadata',

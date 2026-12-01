@@ -1,6 +1,7 @@
 /**
- * The block page's inspiration library (HAT-1216): Kindredly's three collections, as the build
- * publishes them. `tset-client/scripts/build-inspiration-catalog.ts` reads this file, adds each
+ * The block page's inspiration library (HAT-1216): Kindredly's collections, as the build publishes
+ * them. Three by age and kind (HAT-1216), and four by kind (HAT-1401): quotes and sayings, places,
+ * people and facts. `tset-client/scripts/build-inspiration-catalog.ts` reads this file, adds each
  * picture's size and content hash from `resources/inspiration/pictures/`, checks everything with
  * `sanitizeInspirationCatalog` (any warning fails the build) and writes the static catalog the
  * server serves. NOTHING IN THE APP IMPORTS THIS FILE: the app reads the published catalog, so the
@@ -13,7 +14,9 @@
  *   2. Words are quoted from a real poet or writer, matched to the page of the book they come from,
  *      with the work and year. Kindredly writes none: when nothing fits, the picture stands alone.
  *      Leave out a famous line that is misattributed, or that works against what the block page
- *      encourages (reading, rest, people, making things).
+ *      encourages (reading, rest, people, making things). A proverb names its culture as `who`.
+ *      A fact (`fact`, HAT-1401) is the one place Kindredly writes the sentence: check it on the
+ *      source's own page, name the source and link that page. Never words and a fact on one item.
  *   3. Look at the whole picture. Nothing with nudity, a statue included (the founder's rule,
  *      2026-11-20), and nothing violent: classic art has plenty of both.
  *   4. `focus` keeps the subject in a wide crop; `fit: 'contain'` with a `mat` colour shows an
@@ -26,6 +29,7 @@
  */
 import type {
   InspirationCollection,
+  InspirationFact,
   InspirationPicture,
   InspirationWords,
 } from './inspiration'
@@ -39,6 +43,7 @@ export type InspirationSourceItem = {
   topics: string[]
   picture?: InspirationSourcePicture
   words?: InspirationWords
+  fact?: InspirationFact
 }
 
 export const INSPIRATION_COLLECTIONS: InspirationCollection[] = [
@@ -82,6 +87,49 @@ export const INSPIRATION_COLLECTIONS: InspirationCollection[] = [
       { id: 'space', name: 'Space' },
     ],
   },
+  {
+    id: 'quotes',
+    name: 'Quotes and sayings',
+    description: 'Famous lines from people who did hard things, and old proverbs from around the world.',
+    topics: [
+      { id: 'building-hard', name: 'Building something hard' },
+      { id: 'practice', name: 'Practice' },
+      { id: 'reading', name: 'Reading' },
+      { id: 'rethinking', name: 'Rethinking' },
+    ],
+  },
+  {
+    id: 'places',
+    name: 'Beautiful places',
+    description: 'Mountains, canyons, ruins and the sky, from park rangers, old prints and space.',
+    topics: [
+      { id: 'nature', name: 'Nature' },
+      { id: 'playing-outside', name: 'Playing outside' },
+      { id: 'building-hard', name: 'Building something hard' },
+      { id: 'space', name: 'Space' },
+    ],
+  },
+  {
+    id: 'people',
+    name: 'Interesting people',
+    description: 'Scientists, pilots and writers, each with words of their own.',
+    topics: [
+      { id: 'building-hard', name: 'Building something hard' },
+      { id: 'practice', name: 'Practice' },
+      { id: 'making', name: 'Making things' },
+      { id: 'rethinking', name: 'Rethinking' },
+    ],
+  },
+  {
+    id: 'facts',
+    name: 'Did you know?',
+    description: 'True, surprising facts about space, nature and people, each with its source.',
+    topics: [
+      { id: 'space', name: 'Space' },
+      { id: 'nature', name: 'Nature' },
+      { id: 'building-hard', name: 'Building something hard' },
+    ],
+  },
 ]
 
 // ── Words ─────────────────────────────────────────────────────────────────────────────────────────
@@ -114,12 +162,31 @@ const W = {
   snow: { text: 'How full of the creative genius is the air in which these are generated! I should hardly admire more if real stars fell and lodged on my coat.', who: 'Henry David Thoreau', work: 'his journal, about snowflakes', year: '1856', wikipedia: wp('Henry David Thoreau') },
   strive: { text: 'To strive, to seek, to find, and not to yield.', who: 'Alfred, Lord Tennyson', work: 'Ulysses', year: '1842', wikipedia: wp('Ulysses (poem)') },
   grain: { text: 'To see a World in a Grain of Sand / And a Heaven in a Wild Flower, / Hold Infinity in the palm of your hand / And Eternity in an hour.', who: 'William Blake', work: 'Auguries of Innocence, first printed 1863', year: 'c. 1803', wikipedia: wp('Auguries of Innocence') },
+
+  // Quotes and sayings, and people in their own words (HAT-1401), each checked against its source on
+  // Wikiquote. Left out as misattributed or unsourced: "the best time to plant a tree…", Douglass's
+  // "once you learn to read…", Curie's "the way of progress…", Roosevelt's "do what you can…" (Squire
+  // Bill Widener's), and "excellence is a habit" as Aristotle's (it is Durant's, credited here).
+  cannotDo: { text: 'You must do the thing you think you cannot do.', who: 'Eleanor Roosevelt', work: 'You Learn by Living', year: '1960', wikipedia: wp('Eleanor Roosevelt') },
+  giants: { text: 'If I have seen further it is by standing on the shoulders of Giants.', who: 'Isaac Newton', work: 'a letter to Robert Hooke', year: '1676', wikipedia: wp('Standing on the shoulders of giants') },
+  optimism: { text: 'Optimism is the faith that leads to achievement; nothing can be done without hope.', who: 'Helen Keller', work: 'Optimism, an essay', year: '1903', wikipedia: wp('Helen Keller') },
+  genius: { text: 'Genius is one per cent inspiration, ninety-nine per cent perspiration.', who: 'Thomas Edison', work: 'an interview in Harper’s Monthly', year: '1932', wikipedia: wp('Thomas Edison') },
+  habit: { text: 'We are what we repeatedly do. Excellence, then, is not an act but a habit.', who: 'Will Durant', work: 'The Story of Philosophy, explaining Aristotle', year: '1926', wikipedia: wp('The Story of Philosophy') },
+  dare: { text: 'Far better it is to dare mighty things, to win glorious triumphs, even though checkered by failure, than to rank with those poor spirits who neither enjoy much nor suffer much, because they live in that grey twilight that knows neither victory nor defeat.', who: 'Theodore Roosevelt', work: 'The Strenuous Life, a speech', year: '1899', wikipedia: wp('Theodore Roosevelt') },
+  sevenTimes: { text: 'Fall down seven times, get up eight.', who: 'A Japanese proverb', work: 'nana korobi ya oki', year: 'traditional', wikipedia: wp('Daruma doll') },
+  journey: { text: 'A journey of a thousand miles starts with a single step.', who: 'Laozi', work: 'Tao Te Ching, chapter 64', year: 'c. 400 BC', wikipedia: wp('Tao Te Ching') },
+  tidings: { text: 'Climb the mountains and get their good tidings. Nature’s peace will flow into you as sunshine flows into trees.', who: 'John Muir', work: 'Our National Parks', year: '1901', wikipedia: wp('John Muir') },
+  remains: { text: 'One never notices what has been done; one can only see what remains to be done.', who: 'Marie Curie', work: 'a letter to her brother', year: '1894', wikipedia: wp('Marie Curie') },
+  imagination: { text: 'Imagination is more important than knowledge. Knowledge is limited. Imagination encircles the world.', who: 'Albert Einstein', work: 'an interview in The Saturday Evening Post', year: '1929', wikipedia: wp('Albert Einstein') },
+  courage: { text: 'Courage is the price that / Life exacts for granting peace.', who: 'Amelia Earhart', work: 'Courage, a poem', year: 'c. 1928', wikipedia: wp('Amelia Earhart') },
+  struggle: { text: 'If there is no struggle, there is no progress.', who: 'Frederick Douglass', work: 'a speech on West India Emancipation', year: '1857', wikipedia: wp('Frederick Douglass') },
 } satisfies Record<string, InspirationWords>
 
 // ── Pictures ──────────────────────────────────────────────────────────────────────────────────────
 
 const AIC_LICENCE = 'Public domain (CC0), Art Institute of Chicago'
 const PD = 'Public domain'
+const CC0 = 'Public domain (CC0)'
 const aic = (id: number) => `https://www.artic.edu/artworks/${id}`
 const commons = (file: string) => `https://commons.wikimedia.org/wiki/File:${file}`
 
@@ -339,6 +406,121 @@ export const INSPIRATION_LIBRARY: InspirationSourceItem[] = [
     picture: { file: 'curiosity.jpg', focus: '50% 45%', title: 'Curiosity’s self-portrait on Mars', maker: 'NASA/JPL-Caltech/MSSS', date: '31 October 2012', source: commons('PIA16239_High-Resolution_Self-Portrait_by_Curiosity_Rover_Arm_Camera.jpg'), licence: PD,
       about: 'NASA’s Curiosity rover on Mars, in a self-portrait put together from dozens of pictures taken by a camera on its arm.',
       wikipedia: wp('Curiosity (rover)'),
+    },
+  },
+
+  // ── Quotes and sayings (HAT-1401): words alone ──
+  { id: 'quotes-cannot-do', collection: 'quotes', topics: ['building-hard'], words: W.cannotDo },
+  { id: 'quotes-giants', collection: 'quotes', topics: ['reading', 'rethinking'], words: W.giants },
+  { id: 'quotes-optimism', collection: 'quotes', topics: ['building-hard'], words: W.optimism },
+  { id: 'quotes-genius', collection: 'quotes', topics: ['practice'], words: W.genius },
+  { id: 'quotes-habit', collection: 'quotes', topics: ['practice'], words: W.habit },
+  { id: 'quotes-dare', collection: 'quotes', topics: ['building-hard'], words: W.dare },
+  { id: 'quotes-seven-times', collection: 'quotes', topics: ['practice', 'building-hard'], words: W.sevenTimes },
+  { id: 'quotes-journey', collection: 'quotes', topics: ['building-hard', 'rethinking'], words: W.journey },
+
+  // ── Beautiful places (HAT-1401) ──
+  {
+    id: 'places-delicate-arch', collection: 'places', topics: ['nature', 'playing-outside'],
+    picture: { file: 'arch.jpg', focus: '50% 55%', title: 'Delicate Arch, Utah', maker: 'Damon Joyce, National Park Service', date: '2006', source: commons('Delicate_Arch_in_Arches_National_Park._NPS-Damon_Joyce_(18686376391).jpg'), licence: PD,
+      about: 'A natural stone arch 52 feet (16 m) tall in Arches National Park, Utah. It is the park’s best-known landmark and is on Utah’s license plates.',
+      wikipedia: wp('Delicate Arch'),
+    },
+  },
+  {
+    id: 'places-fuji', collection: 'places', topics: ['nature'],
+    picture: { file: 'fuji.jpg', focus: '60% 50%', title: 'Fine Wind, Clear Morning (Red Fuji)', maker: 'Katsushika Hokusai', date: 'c. 1830', source: commons('Red_Fuji_southern_wind_clear_morning.jpg'), licence: PD,
+      about: 'Mount Fuji, Japan’s highest mountain, red in the early morning sun. A woodblock print from Hokusai’s Thirty-six Views of Mount Fuji, the series that also has The Great Wave.',
+      wikipedia: wp('Fine Wind, Clear Morning'),
+    },
+  },
+  {
+    id: 'places-machu-picchu', collection: 'places', topics: ['nature', 'building-hard'],
+    picture: { file: 'machupicchu.jpg', focus: '50% 40%', title: 'Machu Picchu, Peru', maker: 'Hiram Bingham III', date: '1912', source: commons('Machu_Picchu.png'), licence: PD,
+      about: 'A city the Inca built in the 1400s on a mountain ridge 2,430 meters (7,970 ft) high in the Andes of Peru. Hiram Bingham photographed it in 1912.',
+      wikipedia: wp('Machu Picchu'),
+    },
+  },
+  {
+    id: 'places-aurora', collection: 'places', topics: ['space', 'nature'],
+    picture: { file: 'aurora.jpg', focus: '50% 50%', title: 'The southern lights, seen from space', maker: 'NASA, International Space Station', date: '2010', source: commons('Aurora_Australis_From_ISS.JPG'), licence: PD,
+      about: 'An aurora is light high in the sky, made when particles from the Sun hit the air. Astronauts on the International Space Station looked down on this one from above.',
+      wikipedia: wp('Aurora'),
+    },
+  },
+  {
+    id: 'places-yosemite', collection: 'places', topics: ['nature', 'playing-outside'], words: W.tidings,
+    picture: { file: 'yosemite.jpg', focus: '50% 50%', title: 'Yosemite Valley from Inspiration Point', maker: 'Carleton Watkins', date: '1865', source: commons('The_Yosemite_Valley_from_Inspiration_Pt._Mariposa_Trail.jpg'), licence: CC0,
+      about: 'Carleton Watkins photographed Yosemite Valley in California many times. His pictures helped persuade the United States Congress to protect it.',
+      wikipedia: wp('Carleton Watkins'),
+    },
+  },
+
+  // ── Interesting people (HAT-1401): each in their own words ──
+  {
+    id: 'people-curie', collection: 'people', topics: ['building-hard', 'practice'], words: W.remains,
+    picture: { file: 'curie.jpg', focus: '50% 30%', title: 'Marie Curie', maker: 'Henri Manuel', date: 'c. 1920', source: commons('Marie_Curie_c1920_(cropped).jpg'), licence: PD,
+      about: 'A physicist and chemist who discovered the elements polonium and radium. She was the first person to win two Nobel Prizes: physics in 1903 and chemistry in 1911.',
+      wikipedia: wp('Marie Curie'),
+    },
+  },
+  {
+    id: 'people-einstein', collection: 'people', topics: ['rethinking', 'making'], words: W.imagination,
+    picture: { file: 'einstein.jpg', focus: '50% 25%', title: 'Albert Einstein', maker: 'Ferdinand Schmutzer', date: '1921', source: commons('Einstein_1921_by_F_Schmutzer_-_restoration.jpg'), licence: PD,
+      about: 'Einstein’s theory of relativity changed how scientists understand time, space and gravity. He won the Nobel Prize in Physics for 1921, the year this was taken.',
+      wikipedia: wp('Albert Einstein'),
+    },
+  },
+  {
+    id: 'people-earhart', collection: 'people', topics: ['building-hard'], words: W.courage,
+    picture: { file: 'earhart.jpg', focus: '45% 35%', title: 'Amelia Earhart', maker: 'Underwood & Underwood', date: '1937', source: commons('Amelia_Earhart_standing_under_nose_of_her_Lockheed_Model_10-E_Electra,_small.jpg'), licence: PD,
+      about: 'In 1932 Amelia Earhart became the first woman to fly alone across the Atlantic Ocean. Here she stands under the nose of the plane she took on her flight around the world.',
+      wikipedia: wp('Amelia Earhart'),
+    },
+  },
+  {
+    id: 'people-douglass', collection: 'people', topics: ['building-hard', 'rethinking'], words: W.struggle,
+    picture: { file: 'douglass.jpg', focus: '50% 25%', title: 'Frederick Douglass', maker: 'George Kendall Warren', date: 'c. 1879', source: commons('Frederick_Douglass_(circa_1879).jpg'), licence: PD,
+      about: 'Frederick Douglass escaped from slavery in 1838 and became a famous writer and speaker. He led the fight to end slavery and for equal rights for Black Americans.',
+      wikipedia: wp('Frederick Douglass'),
+    },
+  },
+
+  // ── Did you know? (HAT-1401): each checked on the page it links ──
+  {
+    id: 'facts-venus-day', collection: 'facts', topics: ['space'],
+    fact: { text: 'A day on Venus is longer than its year. It takes 243 Earth days to turn once, and 225 to go round the Sun.', source: 'NASA', link: 'https://science.nasa.gov/venus/facts/' },
+    picture: { file: 'venus.jpg', focus: '50% 50%', fit: 'contain', mat: '#000000', title: 'Venus', maker: 'NASA, Mariner 10', date: '1974', source: commons('Venus-real_color.jpg'), licence: PD,
+      about: 'Venus, wrapped in thick clouds, photographed in 1974 by the Mariner 10 space probe on its way to Mercury.',
+      wikipedia: wp('Venus'),
+    },
+  },
+  {
+    id: 'facts-sun-size', collection: 'facts', topics: ['space'],
+    fact: { text: 'The Sun is about 100 times wider than the Earth, and about 10 times wider than Jupiter, the biggest planet.', source: 'NASA', link: 'https://science.nasa.gov/sun/facts/' },
+    picture: { file: 'sun.jpg', focus: '50% 50%', fit: 'contain', mat: '#000000', title: 'The Sun', maker: 'NASA, Solar Dynamics Observatory', date: '2010', source: commons('The_Sun_by_the_Atmospheric_Imaging_Assembly_of_NASA\'s_Solar_Dynamics_Observatory_-_20100819.jpg'), licence: PD,
+      about: 'The Sun in ultraviolet light, photographed by NASA’s Solar Dynamics Observatory, a spacecraft that has watched the Sun since 2010.',
+      wikipedia: wp('Solar Dynamics Observatory'),
+    },
+  },
+  {
+    id: 'facts-moon-away', collection: 'facts', topics: ['space'],
+    fact: { text: 'The Moon is slowly moving away from the Earth, about an inch farther every year.', source: 'NASA', link: 'https://science.nasa.gov/moon/facts/' },
+  },
+  {
+    id: 'facts-moon-side', collection: 'facts', topics: ['space'],
+    fact: { text: 'We only ever see one side of the Moon. It turns once in the time it takes to go round the Earth, so the same half always faces us.', source: 'NASA', link: 'https://science.nasa.gov/moon/facts/' },
+  },
+  {
+    id: 'facts-bee-dance', collection: 'facts', topics: ['nature'],
+    fact: { text: 'Honeybees dance to tell each other where the flowers are: which way to fly, and how far.', source: 'Karl von Frisch’s Nobel lecture, 1973', link: 'https://www.nobelprize.org/prizes/medicine/1973/frisch/lecture/' },
+  },
+  {
+    id: 'facts-katherine-johnson', collection: 'facts', topics: ['building-hard'],
+    fact: { text: 'Before John Glenn flew around the Earth in 1962, he asked for Katherine Johnson to check the computer’s numbers by hand. “If she says they’re good,” he said, “then I’m ready to go.”', source: 'NASA', link: 'https://www.nasa.gov/centers-and-facilities/langley/katherine-johnson-biography/' },
+    picture: { file: 'katherinejohnson.jpg', focus: '50% 30%', title: 'Katherine Johnson', maker: 'NASA', date: '1983', source: commons('Katherine_Johnson_1983.jpg'), licence: PD,
+      about: 'A mathematician at NASA for 33 years whose calculations helped send the first Americans into orbit and to the Moon.',
+      wikipedia: wp('Katherine Johnson'),
     },
   },
 ]

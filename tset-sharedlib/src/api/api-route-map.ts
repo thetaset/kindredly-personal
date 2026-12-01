@@ -280,6 +280,10 @@ import type {
   StandaloneAppBootstrapResponse,
   StandaloneAppListRequest,
   StandaloneAppListResponse,
+  FamilyGameTurnNoticeRequest,
+  FamilyGameTurnNoticeResponse,
+  FamilyGameTurnSeenRequest,
+  FamilyGameTurnSeenResponse,
   SubscribeToPublishedRequest,
   SwitchUserRequest,
   SharedFeedbackFeedListRequest,
@@ -437,6 +441,22 @@ import type { ReasonCode } from "../types/activity.types";
 import type { InspirationSettings } from "../inspiration/inspiration";
 import type { BlockPageDefaultEntry, BlockPageDefaults, BlockPageDefaultsForDevices } from "../inspiration/blockPageDefaults";
 
+/** One record-only check, as the admin console's Security page lists it (SEC-5 step 1). */
+export type AdminEnforcementSetting = {
+  /** The check's environment variable, e.g. PROXY_TYPE_ENFORCEMENT. */
+  name: string;
+  label: string;
+  /** The security audit issue it fixes, e.g. SEC-3. */
+  issue: string;
+  mode: "off" | "log" | "enforce";
+  source: "runtime_override" | "environment";
+  envDefault: "off" | "log" | "enforce";
+  wouldRefuse: number;
+  refused: number;
+  /** Non-null when the last override read failed; the reported mode is then stale. */
+  lastError: string | null;
+};
+
 /** The admin page's view of the defaults (HAT-1268). */
 export type AdminBlockPageDefaultsResponse = {
   defaults: BlockPageDefaults | null;
@@ -518,6 +538,8 @@ import type {ClassifierVersion} from '../classifiers/classifierVersion';
 import type {
   ClassifierActivationRecord,
   ClassifierActiveVersion,
+  ClassifierTextModelReport,
+  ClassifierTextModelSummary,
   ClassifierScorecardAnswer,
   ClassifierScorecardMetrics,
   ClassifierScorecardRecord,
@@ -567,6 +589,16 @@ export interface ApiRouteMap {
   '/standaloneApp/list': {
     request: StandaloneAppListRequest;
     response: StandaloneAppListResponse;
+  };
+
+  '/familyGame/turnNotice': {
+    request: FamilyGameTurnNoticeRequest;
+    response: FamilyGameTurnNoticeResponse;
+  };
+
+  '/familyGame/turnSeen': {
+    request: FamilyGameTurnSeenRequest;
+    response: FamilyGameTurnSeenResponse;
   };
 
   // Local encryption at rest (client-side) - currently dev-only controls
@@ -1592,6 +1624,19 @@ export interface ApiRouteMap {
     };
   };
   /**
+   * Checks that ship record-only (SEC-5 step 1), each with its live mode and what it refused or
+   * would have refused today and yesterday (UTC).
+   */
+  "/admin/enforcement/list": {
+    request: {};
+    response: Array<AdminEnforcementSetting>;
+  };
+  /** `mode: null` clears the runtime override and hands the check back to its environment variable. */
+  "/admin/enforcement/set": {
+    request: { name: string; mode: "off" | "log" | "enforce" | null };
+    response: Array<AdminEnforcementSetting>;
+  };
+  /**
    * The security ledger, summarised for the admin console.
    *
    * One call rather than three: the page shows totals, sources and a recent list together,
@@ -2084,6 +2129,11 @@ export interface ApiRouteMap {
   "/admin/classifier/activations/list": {
     request: { limit?: number };
     response: { activations: ClassifierActivationRecord[] };
+  };
+  /** HAT-1436: the apps that read pages without the text model, over the last `days` days (default 7). */
+  "/admin/classifier/textModel/summary": {
+    request: { days?: number };
+    response: ClassifierTextModelSummary;
   };
   /**
    * Scores a version on a dataset (CLS-7) from the classifier's answer for each page. The server
@@ -2650,6 +2700,11 @@ export interface ApiRouteMap {
     }>;
   };
   "/ai/deleteSession": { request: { sessionId: string }; response: void };
+  /**
+   * Background only: Setup review's checks, run on this device without the assistant, for an
+   * admin's Overview to say how many things need fixing (HAT-1424). Only warn and fail.
+   */
+  "/ai/setupReview/findings": { request: {}; response: { findings: Array<{ checkId: string; title: string; status: "warn" | "fail" }> } };
   /** Background only: holds a chat-attached file on this device and returns a token for `addfile`. */
   "/ai/stageFile": { request: { fileData: string; fileType?: string; filename?: string }; response: { fileToken: string } };
   "/ai/getCurrentSessionId": { request: {}; response: string | null };
@@ -2909,6 +2964,14 @@ export interface ApiRouteMap {
     request: {};
     response: { tokenData: TokenData };
   };
+  /**
+   * A new sign-in for the same session, from an app that sends `tscaps: token-renew` (SEC-7 step 5).
+   * Refused for a temporary or Companion token and for a session that has ended.
+   */
+  "/auth/token/renew": {
+    request: {};
+    response: { tokenData: TokenData };
+  };
   "/auth/mintCompanionToken": {
     /**
      * `targetUserId`: an admin linking a device for a child they administer (desktop Companion).
@@ -2936,22 +2999,49 @@ export interface ApiRouteMap {
     request: { sessionToken: string };
     response: void;
   };
+  /**
+   * `showsCode` (SEC-4): this app shows the 3-digit `code` when the page asks for it, and sends
+   * `pollSecret` with every `/status`. Older apps send neither and get neither.
+   */
   "/auth/providerLogin/create": {
-    request: {};
-    response: { sessionToken: string; failToken: string; url?: string };
+    request: { showsCode?: boolean };
+    response: { sessionToken: string; failToken: string; url?: string; code?: string; pollSecret?: string };
   };
   "/auth/providerLogin/fail": {
     request: { sessionToken: string; failToken: string; status?: "failed" | "cancelled" | "expired"; message?: string };
     response: { success: boolean };
   };
-  "/auth/providerLogin/status": {
+  /**
+   * SEC-4: what the page Google or Apple returned to needs before it finishes a sign-in. `startedOn`
+   * names the app, browser and system the session was started on; `confirmNeeded` says to ask.
+   */
+  "/auth/providerLogin/describe": {
     request: { sessionToken: string };
+    response: {
+      status: "pending" | "authorized" | "registration-required" | "failed" | "cancelled" | "expired";
+      sameNetwork: boolean | null;
+      startedOn: { appType: string | null; browser: string | null; os: string | null } | null;
+      startedAgoSec: number | null;
+      confirmNeeded: boolean;
+      /** Ask for the code the app that started it shows, as well as a yes. */
+      codeNeeded?: boolean;
+    };
+  };
+  /** SEC-4: finishes an Apple sign-in that waited for the person's yes. `codeWrong`: ask for the code again. */
+  "/auth/providerLogin/confirmPending": {
+    request: { sessionToken: string; confirmToken: string; code?: string };
+    response: { token?: string; codeWrong?: boolean; codeTriesLeft?: number };
+  };
+  "/auth/providerLogin/status": {
+    request: { sessionToken: string; pollSecret?: string };
     response: {
       status: "pending" | "authorized" | "registration-required" | "failed" | "cancelled" | "expired";
       authorized: boolean;
       tokenData: TokenData | null;
       message?: string;
       user?: UserView;
+      /** The page asked for this app's code: show it. Only to the app that sent `pollSecret`. */
+      codeAsked?: boolean;
       registrationData?: {
         accessToken: string;
         loginType: "google" | "apple";
@@ -2966,8 +3056,12 @@ export interface ApiRouteMap {
     };
   };
   "/auth/providerLogin/verify": {
-    request: { accessToken: string; sessionToken: string; loginType?: string; state?: string; strictRegisterIntent?: boolean };
-    response: { verified?: boolean; token?: string; registrationRequired?: boolean; existingAccount?: boolean; message?: string };
+    /**
+     * `confirmed`: the person said, on the confirm screen, that they started this sign-in (SEC-4);
+     * `code`: what they typed, when the app that started it shows one. `codeWrong`: ask again.
+     */
+    request: { accessToken: string; sessionToken: string; loginType?: string; state?: string; strictRegisterIntent?: boolean; confirmed?: boolean; code?: string };
+    response: { verified?: boolean; token?: string; registrationRequired?: boolean; existingAccount?: boolean; message?: string; codeWrong?: boolean; codeTriesLeft?: number };
   };
   "/auth/recoverAccountAccess": {
     request: { verificationCode: string; clientInfoData?: ClientInfoView };
@@ -3017,8 +3111,23 @@ export interface ApiRouteMap {
   "/auth/signin": { request: SignInRequest; response: AuthResponse };
   "/auth/signinlocal": { request: Record<string, any>; response: AuthResponse };
   // Device-only family checks on this device (client bg routes only; HAT-403, UX-085).
-  "/auth/localFamilyStatus": { request: {}; response: { exists: boolean; hasPin: boolean } };
+  "/auth/localFamilyStatus": { request: {}; response: { exists: boolean; hasPin: boolean; pinNeeded: boolean } };
   "/auth/eraseLocalFamily": { request: {}; response: { erased: boolean } };
+  // Delete Kindredly data on this device, from Family & Account, with the parent's PIN (HAT-1421).
+  "/auth/deleteDeviceOnlyData": { request: { pinpass: string }; response: { deleted: boolean } };
+  // Forgot PIN in Device Only Mode: the phone's own lock sets a new parent PIN (HAT-1397).
+  "/auth/resetLocalPin": { request: { pin: string }; response: { reset: boolean } };
+  // The family filter on a Device Only Mode phone lifts once the phone says 18 or over (HAT-1410),
+  // with what the phone said, and why it gave no age when it gave none (HAT-1421).
+  "/auth/deviceOnlyFilter/checkAge": {
+    request: {};
+    response: { lifted: boolean; age: "adult" | "child" | "unknown"; why?: "declined" | "unsupported" | "failed" };
+  };
+  // Forgot PIN on a Device Only Mode phone asks the phone's age before the new PIN (HAT-1421).
+  "/auth/deviceOnlyAge": {
+    request: {};
+    response: { age: "adult" | "child" | "unknown"; why?: "declined" | "unsupported" | "failed" };
+  };
   // The iPhone app's PIN checks: its lock on a parent, and a parent's approval of a child's
   // download (client bg routes only; HAT-403).
   "/auth/verifyOwnPinpass": { request: { pinpass?: string }; response: { valid: boolean } };
@@ -3026,8 +3135,33 @@ export interface ApiRouteMap {
   // Switch User asks a parent for their full password, not a PIN, when a child's device has never
   // had them signed in (client bg route only; HAT-670).
   "/auth/switchNeedsFullPassword": { request: { userId: string }; response: { needed: boolean } };
+  // Whether this child's device's sign-in ended, for its notice and Ask a parent (client bg route
+  // only; SEC-7 step 8). `childUsername` only when the child has a password of their own.
+  "/auth/signInEnded/status": {
+    request: {};
+    response: {
+      ended: boolean;
+      endedAtMs: number | null;
+      childName: string;
+      childUsername: string | null;
+      childHasPassword: boolean;
+      // A phone that can be signed out with the admin code (R12).
+      adminCodeReady: boolean;
+    };
+  };
+  // A child's phone signed out with the admin code a parent reads (client bg route only; SEC-7 R12).
+  "/auth/adminCodeSignOut": { request: { code: string }; response: { signedOut: true } };
+  // After the next sign-in, the phone tells the parents it was signed out with the admin code.
+  "/auth/adminCodeSignOutReport": { request: { childUserId: string; atMs: number }; response: { alerted: boolean } };
   "/auth/getRestrictedUser": { request: {}; response: UserView };
   "/auth/signout": { request: {}; response: void };
+  // Ends every sign-in of a person, or of a child an admin manages (SEC-7). Acting on yourself
+  // keeps the sign-in it was sent with.
+  "/auth/signoutEverywhere": { request: { userId?: string }; response: { revokedCount: number } };
+  // Ends a child's sign-ins on one device, from their Signed-in sessions page (SEC-7 step 8, R10).
+  "/auth/signoutDevice": { request: { userId: string; clientId: string }; response: { revokedCount: number } };
+  // Whether those two take effect yet, or are only recorded (SEC-7 step 3).
+  "/auth/signOutEffect": { request: {}; response: { device: boolean; everywhere: boolean } };
   // Extension → hosted-webapp transparent sign-in handoff (client bg routes only; never hit the server).
   "/auth/handoffExport": {
     request: {};
@@ -3098,6 +3232,8 @@ export interface ApiRouteMap {
   };
   "/client/hometab": { request: {}; response: boolean };
   "/client/openAppPage": { request: { path?: string }; response: boolean };
+  /** Background only: a page that needs live updates while on screen (a family game) holds the server connection open. */
+  "/client/holdLiveUpdates": { request: { holder: string; hold: boolean }; response: { held: boolean } };
   // Companion device-guard (client-only bg routes; Android child device)
   "/companion/provision": {
     /** `targetUserId`: link for this child (a guardian setting up a child's phone or computer). Default: the active user. */
@@ -3149,7 +3285,8 @@ export interface ApiRouteMap {
    */
   "/companion/devices/adminCodes": {
     request: { childUserId: string };
-    response: { devices: DeviceAdminCodeView[] };
+    // `phoneApps`: the child's phone apps' one code, or null when none has made one (SEC-7 R12).
+    response: { devices: DeviceAdminCodeView[]; phoneApps?: { codes: { window: number; code: string }[] } | null };
   };
   /**
    * The parent's app protections for one child. `policy: null` means never
@@ -3444,6 +3581,21 @@ export interface ApiRouteMap {
     response: { ok: boolean; error?: string };
   };
   "/client/widget/status": { request: {}; response: any };
+  /** Client bg route, from a page script: the one-time ticket for a Kindredly page it frames over the site (SEC-31). */
+  "/client/frame/ticket": {
+    request: { ticket: string; purpose: "pageNotes" | "pageChange" | "widget" };
+    response: { ok: boolean };
+  };
+  /** Client bg route, from the framed page: whether it may draw (SEC-31). */
+  "/client/frame/redeem": {
+    request: { ticket?: string | null; purpose?: string | null };
+    response: { ok: boolean; reason?: string; check: "report" | "enforce" };
+  };
+  /** Client bg route, from a framed page: the page its tab shows, as the browser reports it (SEC-31). */
+  "/client/frame/tabPage": {
+    request: {};
+    response: { url: string | null; title: string | null };
+  };
   "/collection/listByUser": {
     request: CollectionListByUserRequest;
     response: ItemInfoView[];
@@ -4032,7 +4184,8 @@ export interface ApiRouteMap {
    * this server: an app keeps the version it ships. Servers before 2026-11-10 leave it out.
    */
   "/data/classifier/active": {
-    request: {};
+    /** `textModel` (HAT-1436): sent with the first check of each day; servers before it ignore it. */
+    request: { textModel?: ClassifierTextModelReport };
     response: { active: ClassifierActiveVersion; activated?: boolean };
   };
   /** One classifier version by id: a saved one, or the bundled 'v1'. */
@@ -4905,17 +5058,26 @@ export interface ApiRouteMap {
     request: { includeRestricted?: boolean };
     response: any;
   };
-  "/item/localLibrary/import": {
-    request: {
-      includeRestricted?: boolean;
-      visibility?: 'shared' | 'network' | 'private';
-      skipExactUrlDuplicates?: boolean;
+  // HAT-1437: a Device Only Mode library still on this device, read by an admin signed in to an
+  // account so the page can copy it in, then removed item by item once copied. Device only.
+  "/item/localLibrary/read": {
+    request: Record<string, never>;
+    response: {
+      items: Array<Record<string, any> & {
+        itemId: string;
+        details: Record<string, any>;
+        collectionRelations: Array<{ collectionId: string; order: number | null; details?: Record<string, any> }>;
+      }>;
+      pictureTypes: Record<string, string>;
     };
-    response: any;
   };
-  "/item/localLibrary/clear": {
-    request: { includeRestricted?: boolean };
-    response: any;
+  "/item/localLibrary/file": {
+    request: { fileId: string };
+    response: { fileType: string; data: string };
+  };
+  "/item/localLibrary/removeCopied": {
+    request: { itemIds: string[] };
+    response: { removedItems: number; removedFiles: number };
   };
   "/item/banner/localize": {
     request: { itemId: string };
@@ -5936,7 +6098,10 @@ export interface ApiRouteMap {
       userId: string | null;
       classifierVersionId: string;
       rules: HomeSuggestSiteRule[];
-      links: Array<{ title: string; url: string }>;
+      /** Each with its library item, whether Kindredly opens it itself (HAT-1409), and what it is. */
+      links: Array<{ title: string; url: string; itemId: string; inApp: boolean; kindName: string | null }>;
+      /** Library items with no web address: notes, collections, files (HAT-1415). */
+      items: Array<{ title: string; itemId: string; kindName: string | null }>;
     };
   };
   // Read-only telemetry: library size (sampled, not scanned) plus a rolling
@@ -6875,6 +7040,16 @@ export interface ApiRouteMap {
       };
     } | null;
   };
+  // A file kept on this device so it opens with no connection, such as a saved article's copy
+  // (HAT-1416): background only, never sent to the server.
+  "/userfile/onDevice": {
+    request: { fileId: string };
+    response: { onDevice: boolean };
+  };
+  "/userfile/keepOnDevice": {
+    request: { fileId: string };
+    response: { onDevice: boolean };
+  };
   // Files in pieces (IFX-14): background only, never sent to the server as such.
   "/item/attachment/pieces/start": {
     request: ItemAttachmentPiecesStartRequest;
@@ -7269,6 +7444,8 @@ export const authOptionalRoutes: Array<keyof ApiRouteMap> = [
   "/auth/register",
   "/auth/tokenLogin",
   "/auth/providerLogin/fail",
+  "/auth/providerLogin/describe",
+  "/auth/providerLogin/confirmPending",
   "/auth/recoverAccountAccess",
   "/auth/resetPassword",
   "/auth/resetPasswordRequest",

@@ -6,12 +6,17 @@ import {config} from '@/config';
 import {HttpException} from '@/exceptions/HttpException';
 import {v4 as uuidv4} from 'uuid';
 import User from 'tset-sharedlib/schemas/public/User';
+import {isPolicyLockedUser} from 'tset-sharedlib/restrictions/restrictionState.utils';
 import {RequestContext} from '@/base/request_context';
 
 import {promisify} from 'util';
-import {DataStoredInToken} from '@/interfaces/auth.interface';
+import {DataStoredInToken, type TempTokenType} from '@/interfaces/auth.interface';
 import {SessionService} from '@/services/session.service';
 import {recordSecurityEvent, SECURITY_EVENT_TYPES} from '@/services/security_event.service';
+import {refuseOrRecord} from '@/utils/access_enforcement';
+import {checkUnencryptedWrite, unencryptedWriteOf, UNENCRYPTED_WRITE_MESSAGE} from '@/utils/unencrypted_writes';
+import {enforcementMode} from '@/services/enforcement_switch';
+import {getKeyValueStore} from '@/base/runtime.factory';
 import {TokenData} from 'tset-sharedlib/api/api-types';
 import {UserView} from 'tset-sharedlib/types';
 
@@ -29,11 +34,23 @@ const jwtVerificationSecrets: string[] = [jwtAccessTokenSecret, ...config.jwtAcc
 /**
  * Callback-style JWT verify that tries each secret in the ring, first match wins.
  * Falls back to the last error only if every secret rejects the token.
+ * `viaPrevious` is true when only a previous secret verified it (see `checkPreviousSecretToken`).
  */
-export function verifyWithRing(token: string, callback: (err: any, decoded?: any) => void): void {
+export function verifyWithRing(
+  token: string,
+  callback: (err: any, decoded?: any, viaPrevious?: boolean) => void,
+): void {
   const tryAt = (index: number): void => {
-    jsonwebtoken.verify(token, jwtVerificationSecrets[index], (err, decoded) => {
-      if (!err) return callback(null, decoded);
+    // Expiry is judged below, after the secret: a sign-in's own expiry holds only while TOKEN_EXPIRY is on.
+    jsonwebtoken.verify(token, jwtVerificationSecrets[index], {ignoreExpiration: true}, (err, decoded) => {
+      if (!err) {
+        if (isPastItsLife(decoded)) {
+          // Judged after the secret, so `signInExpired` is trusted: a sign-in, not a five-minute token.
+          const expired = new jsonwebtoken.TokenExpiredError('jwt expired', new Date((decoded as any).exp * 1000));
+          return callback(Object.assign(expired, {signInExpired: !isTemporaryToken(decoded as DataStoredInToken)}));
+        }
+        return callback(null, decoded, index > 0);
+      }
       if (index + 1 < jwtVerificationSecrets.length) return tryAt(index + 1);
       return callback(err);
     });
@@ -41,7 +58,98 @@ export function verifyWithRing(token: string, callback: (err: any, decoded?: any
   tryAt(0);
 }
 
+/**
+ * A temporary token always expires (SEC-16). A sign-in carries an `exp` only when it was made while
+ * TOKEN_EXPIRY was on, for an app that renews it, and it is held to it only while TOKEN_EXPIRY is
+ * still on: turning it off brings those sign-ins back (SEC-7 step 6).
+ */
+function isPastItsLife(decoded: any): boolean {
+  if (typeof decoded?.exp !== 'number' || decoded.exp > Date.now() / 1000) return false;
+  return isTemporaryToken(decoded) || config.tokenExpiry === 'on';
+}
+
 const jwtverify = promisify((arg: string, callback) => verifyWithRing(arg, callback));
+
+/**
+ * Verify with the primary secret only. A temporary authorization lives five minutes
+ * (`_createTempToken`), so none made before a change of secret is still good, and one made with
+ * a previous secret, which on Kindredly Personal anyone could read, is refused at once (SEC-2).
+ */
+const jwtverifyPrimary = (token: string): Promise<any> =>
+  new Promise((resolve, reject) =>
+    jsonwebtoken.verify(token, jwtAccessTokenSecret, (err, decoded) => (err ? reject(err) : resolve(decoded))),
+  );
+
+/**
+ * A token that only a previous sign-in secret verifies passes only for a sign-in this server
+ * already holds, for the same person (SEC-2). Kindredly Personal shipped with a sign-in secret
+ * anyone can read in its source, so once it moves to its own secret, the old one is kept only so
+ * devices already signed in stay signed in; a token someone made with it for a new session, or for
+ * another person's session, is refused. Under `PREVIOUS_JWT_SECRET_CHECK`, which starts record-only.
+ *
+ * Such a session is never adopted into the registry, so a made-up one can't become known by being used.
+ * True when the caller must refuse.
+ */
+const HANDOFF_USED_PREFIX = 'kindredly:handoff-used:';
+
+/**
+ * Why `/auth/tokenLogin` won't exchange this token for a new sign-in and the stored copies, or null
+ * (SEC-16). It exchanges a sign-in, and a desktop handoff once while it is fresh: the desktop app
+ * signs in with the handoff the extension hands it (`electronDesktopAuth.ts`).
+ * - A Companion token, read off a child's computer, would otherwise become a full sign-in, and a
+ *   parent's override a permanent one. No app sends either here, so both are refused at once.
+ * - An expired five-minute token made before they carried `exp` is refused at once too.
+ * - A handoff used twice is under `TEMP_TOKEN_CHECK`, which starts record-only.
+ */
+export async function tokenLoginRefusal(
+  authInfo: DataStoredInToken,
+  req?: Request | null,
+): Promise<'device_agent' | 'override' | 'expired' | 'handoff_reused' | null> {
+  const refuse = (reason: 'device_agent' | 'override' | 'expired') => {
+    recordSecurityEvent({
+      eventType: SECURITY_EVENT_TYPES.AUTHZ_REFUSED,
+      severity: 'warn',
+      ip: req?.ip,
+      route: '/auth/tokenLogin',
+      actorUserId: authInfo?.userId || null,
+      actorAccountId: authInfo?.accountId || null,
+      detail: {reason},
+    });
+    return reason;
+  };
+  if (authInfo?.scope === 'device-agent') return refuse('device_agent');
+  if (authInfo?.typ === 'override') return refuse('override');
+  if (!isTemporaryToken(authInfo)) return null;
+  if (typeof authInfo.expAtSec === 'number' && authInfo.expAtSec < Date.now() / 1000) return refuse('expired');
+  let firstUse = true;
+  try {
+    firstUse = await getKeyValueStore().setIfAbsent(
+      HANDOFF_USED_PREFIX + authInfo.sessionId,
+      '1',
+      TEMP_TOKEN_LIFETIME_SEC * 2,
+    );
+  } catch {
+    // Fail open, like the session registry: an outage must not stop the desktop app signing in.
+  }
+  if (firstUse) return null;
+  return refuseOrRecord('TEMP_TOKEN_CHECK', {req, route: '/auth/tokenLogin', reason: 'handoff_reused'})
+    ? 'handoff_reused'
+    : null;
+}
+
+export async function checkPreviousSecretToken(
+  authInfo: DataStoredInToken,
+  input: {req?: Request | null; route: string},
+): Promise<boolean> {
+  const known = await SessionService.instance.checkKnownSession(authInfo);
+  if (known.ok) return false;
+  return refuseOrRecord('PREVIOUS_JWT_SECRET_CHECK', {
+    req: input.req,
+    route: input.route,
+    reason: known.reason || 'no_session',
+    detail: {feature: authInfo?.scope || 'user'},
+  });
+}
 
 /**
  * Admin console tokens are signed with their own secret, made from the JWT secret and the admin
@@ -185,7 +293,13 @@ export function verifiedUserIdSync(req: any): string | null {
 
 export const authenticateJWTWithToken = (req, res, next, token: string) => {
   if (token) {
-    verifyWithRing(token, async (err, authInfo) => {
+    verifyWithRing(token, async (err, authInfo, viaPrevious) => {
+      // A sign-in past its life (SEC-7 step 8) gets a real 401, as a revoked one does, so the app
+      // goes to sign-in instead of failing each request. Only apps that renew hold one, and they read
+      // a 401. A five-minute token keeps the 200 that older apps read.
+      if (err?.signInExpired) {
+        return res.status(401).json({success: false, message: 'AuthTokenExpired', status: 401});
+      }
       if (err) {
         console.error('AuthTokenError:', err);
         return res.json({success: false, message: 'AuthTokenError', status: 401});
@@ -200,11 +314,35 @@ export const authenticateJWTWithToken = (req, res, next, token: string) => {
         return res.json({success: false, message: 'AuthScopeError', status: 401});
       }
 
-      // Session revocation check (lazily adopts unknown sessions, fails open).
+      // A five-minute token is not a sign-in (SEC-16): a handoff is exchanged at /auth/tokenLogin and an
+      // override rides in the body as `tempAuthToken`, below.
+      if (
+        isTemporaryToken(authInfo) &&
+        refuseOrRecord('TEMP_TOKEN_CHECK', {
+          req,
+          route: req.path,
+          reason: 'temporary_token',
+          detail: {feature: (authInfo as DataStoredInToken).typ || 'untyped'},
+        })
+      ) {
+        console.error('AuthTokenError: five-minute token used as a sign-in', req.path);
+        return res.json({success: false, message: 'AuthTokenError', status: 401});
+      }
+
+      if (viaPrevious && (await checkPreviousSecretToken(authInfo as DataStoredInToken, {req, route: req.path}))) {
+        // The same answer as a token that doesn't verify at all.
+        console.error('AuthTokenError: previous-secret token for a session this server does not hold', req.path);
+        return res.json({success: false, message: 'AuthTokenError', status: 401});
+      }
+
+      // Session revocation check (lazily adopts unknown sessions, fails open; never one a
+      // previous secret signed).
       const sessionCheck = await SessionService.instance.verifyAuthInfoSession(authInfo as DataStoredInToken, {
         appType: headerValue(req, 'tsapptype'),
+        appVersion: headerValue(req, 'tsappversion'),
         clientId: headerValue(req, 'tsclientid'),
         context: req.path,
+        adopt: !viaPrevious,
       });
       if (!sessionCheck.ok) {
         // A revoked session gets its OWN message, distinct from a malformed or
@@ -224,7 +362,13 @@ export const authenticateJWTWithToken = (req, res, next, token: string) => {
         // protecting the computer, which is what the parent asked for (HAT-178). Every other
         // revocation stays `AuthSessionRevoked`, which a Companion must never act on.
         const message = sessionCheck.reason === 'device_removed' ? 'AuthDeviceRemoved' : 'AuthSessionRevoked';
-        return res.json({success: false, message, status: 401});
+        // An app signs out only on an HTTP 401 (RemoteRequester.ts), so a revoked user token gets
+        // one, or every installed app would sit signed in with every request failing (SEC-7). A
+        // device-agent token keeps the 200 the Companion reads the body of (companionAgent.ts).
+        if (tokenScope === 'device-agent') {
+          return res.json({success: false, message, status: 401});
+        }
+        return res.status(401).json({success: false, message, status: 401});
       }
 
       try {
@@ -232,13 +376,14 @@ export const authenticateJWTWithToken = (req, res, next, token: string) => {
         await ctx.verifyUserExists();
 
         ctx.logClientActivity().catch((e) => console.error(e));
+        await askForRenewalIfDue(req, res, ctx);
 
         // temp authorization allows for a user to be authorized for a limited time
         // (never for scoped tokens — no privilege elevation from a device agent)
         const tempAuthToken = tokenScope ? null : (req.body.tempAuthToken as {token: string; expAtSec: number});
         if (tempAuthToken) {
           try {
-            const tempAuthInfo: any = (await jwtverify(tempAuthToken.token)) as DataStoredInToken;
+            const tempAuthInfo: any = (await jwtverifyPrimary(tempAuthToken.token)) as DataStoredInToken;
 
             if (tempAuthInfo && tempAuthInfo.expAtSec && tempAuthInfo.expAtSec >= Date.now() / 1000) {
               // The token's user must belong to the session's family, read before the acting user is
@@ -264,6 +409,18 @@ export const authenticateJWTWithToken = (req, res, next, token: string) => {
       } catch (e) {
         console.error('AuthUserError:', e);
         return res.json({success: false, message: 'AuthUserError', status: 401});
+      }
+
+      // A save that should be encrypted arriving as it was, from a family with account keys (SEC-42):
+      // recorded without delaying it, and refused only once the check is set to enforce.
+      const unencrypted = unencryptedWriteOf(req.path, req.body);
+      if (unencrypted && req.ctx) {
+        const refused = checkUnencryptedWrite(req, req.ctx, unencrypted);
+        if (enforcementMode('UNENCRYPTED_WRITE_CHECK') === 'enforce') {
+          if (await refused) return res.json({success: false, message: UNENCRYPTED_WRITE_MESSAGE, status: 423});
+        } else {
+          void refused;
+        }
       }
 
       next();
@@ -497,16 +654,82 @@ export function getTargetUserId(req) {
 export function getAuthUserId(req) {
   return req.authInfo.userId;
 }
-export function _createToken(user: User): TokenData {
+export function _createToken(user: User, opts: {renewable?: boolean; sessionId?: string} = {}): TokenData {
   const dataStoredInToken: DataStoredInToken = {
     userId: user._id,
     accountId: user.accountId,
-    sessionId: uuidv4(),
+    sessionId: opts.sessionId || uuidv4(),
+    // Null even when the sign-in ends: a number here marks a temporary token (SEC-16). Its life is
+    // the token's standard `exp`, which the app reads to know when to renew.
     expAtSec: null,
   };
   const secretKey: string = config.jwtAccessTokenSecret;
+  // TOKEN_EXPIRY_DAYS is how long a sign-in lasts unused. The app renews it once a day while it's
+  // used, so its life is one day more, and it ends that many days after the device was last used.
+  // A child's never ends by time (founder, 2026-11-30): a parent signs a lost device out instead.
+  const lifeSec =
+    opts.renewable && config.tokenExpiry === 'on' && !isChildSignIn(user)
+      ? (config.tokenExpiryDays + 1) * 24 * 60 * 60
+      : null;
 
-  return {expAtSec: null, token: sign(dataStoredInToken, secretKey, {})};
+  return {expAtSec: null, token: sign(dataStoredInToken, secretKey, lifeSec ? {expiresIn: lifeSec} : {})};
+}
+
+/**
+ * A restricted user, or anyone under 18 who isn't an admin: the apps' own `isPolicyLockedUser`, from
+ * sharedlib, so the server never gives an ending sign-in to someone the apps treat as a child.
+ */
+export function isChildSignIn(user: Pick<User, 'type' | 'dob'> | null | undefined): boolean {
+  return isPolicyLockedUser(user);
+}
+
+/**
+ * The answer header that asks the app to renew its sign-in now (SEC-7). Exposed through CORS in
+ * `app.ts`; the app reads it in `tset-client/src/core/signInRenewal.ts`.
+ */
+export const SIGN_IN_RENEW_HEADER = 'X-Sign-In-Renew';
+
+/**
+ * Whether a sign-in with no end is due for renewal, so it gets one (SEC-7). A child's sign-in is made
+ * with no end, and the app renews only a sign-in that ends, so without this a 17-year-old's sign-in
+ * would never end after they turn 18 or a parent makes them an admin. `user` is the person as they
+ * are now, not as they were when they signed in. Only while TOKEN_EXPIRY is on, for an app that
+ * renews, and for a sign-in `/auth/token/renew` renews: one with a session that is neither a
+ * Companion's nor a five-minute token. A child's sign-in stays not due.
+ */
+export function signInWithNoEndRenewalDue(
+  authInfo: DataStoredInToken | null | undefined,
+  user: Pick<User, 'type' | 'dob'> | null | undefined,
+  req: {headers?: Record<string, unknown>} | null | undefined,
+): boolean {
+  if (config.tokenExpiry !== 'on' || !authInfo || !user) return false;
+  if (typeof (authInfo as any).exp === 'number') return false;
+  if (!authInfo.sessionId || authInfo.scope || isTemporaryToken(authInfo)) return false;
+  return canRenewSignIn(req) && !isChildSignIn(user);
+}
+
+/** Sets SIGN_IN_RENEW_HEADER on the answer when `signInWithNoEndRenewalDue`; never fails the request. */
+async function askForRenewalIfDue(req: TRequest, res: Response, ctx: RequestContext): Promise<void> {
+  if (config.tokenExpiry !== 'on') return;
+  try {
+    const authInfo = req.authInfo as DataStoredInToken;
+    // The signed-in person, read before a `tempAuthToken` changes who the request acts as.
+    if (signInWithNoEndRenewalDue(authInfo, await ctx.getUserById(authInfo.userId), req)) {
+      res.setHeader(SIGN_IN_RENEW_HEADER, 'due');
+    }
+  } catch (e) {
+    console.error('Sign-in renewal check failed:', e);
+  }
+}
+
+/**
+ * Whether the app signing in renews its sign-in (`tscaps: token-renew`, SEC-7 step 5), so the
+ * sign-in made for it may end. Apps that don't say so keep a sign-in that never ends.
+ */
+export function canRenewSignIn(req: {headers?: Record<string, unknown>} | null | undefined): boolean {
+  return String(req?.headers?.tscaps || '')
+    .split(',')
+    .some((cap) => cap.trim() === 'token-renew');
 }
 
 /**
@@ -656,18 +879,34 @@ export function _createCompanionToken(user: User, deviceId: string): TokenData {
   return {expAtSec: null, token: sign(dataStoredInToken, secretKey, {})};
 }
 
-export function _createTempToken(user: User): TokenData {
+export const TEMP_TOKEN_LIFETIME_SEC = 5 * 60;
+
+/**
+ * A five-minute token: a desktop handoff or a parent's override (SEC-16). It carries a real `exp`,
+ * so it stops verifying when it runs out, and a `typ`, so it is never taken for a sign-in.
+ * `expAtSec` stays in the token and in `tokenData`, which apps read.
+ */
+export function _createTempToken(user: User, typ: TempTokenType): TokenData {
+  const expAtSec = Math.floor(Date.now() / 1000) + TEMP_TOKEN_LIFETIME_SEC;
   const dataStoredInToken: DataStoredInToken = {
     userId: user._id,
     accountId: user.accountId,
     sessionId: uuidv4(),
-    expAtSec: Math.floor(Date.now() / 1000) + 60 * 5,
+    expAtSec,
+    typ,
   };
   const secretKey: string = config.jwtAccessTokenSecret;
-  // date five minutes from now
-  const expAtSec: number = dataStoredInToken.expAtSec;
 
-  return {expAtSec, token: sign(dataStoredInToken, secretKey, {})};
+  return {expAtSec, token: sign(dataStoredInToken, secretKey, {expiresIn: TEMP_TOKEN_LIFETIME_SEC})};
+}
+
+/**
+ * Whether a verified token is a five-minute one: it names its `typ`, or, made before tokens did,
+ * it has a numeric `expAtSec` (a sign-in's is null).
+ */
+export function isTemporaryToken(authInfo: Partial<DataStoredInToken> | null | undefined): boolean {
+  if (!authInfo) return false;
+  return authInfo.typ === 'handoff' || authInfo.typ === 'override' || typeof authInfo.expAtSec === 'number';
 }
 
 export function _createProviderRegToken(loginType: string, id_token: string, expInMin: number = 5): TokenData {

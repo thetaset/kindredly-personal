@@ -1,0 +1,1 @@
+import{dr as n,ds as p}from"./appHandoffGuestDy_V62D1.js";function d(t,i){if(n(t))return!1;const r=p(t);if(!r)return!0;const e=String(i||"").trim();return e?r.sourceKind==="item"&&String(r.sourceId||"").trim()===e:!1}export{d as i};

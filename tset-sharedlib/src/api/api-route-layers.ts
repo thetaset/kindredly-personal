@@ -28,6 +28,8 @@ export type RouteLayer = 'server' | 'bgrouter' | 'ui';
  * bypassing the UI -> BGRouter flow entirely.
  */
 export const serverOnlyRoutes: Array<keyof ApiRouteMap> = [
+  // Called by RemoteRequester itself, before a sign-in ends (SEC-7 step 5)
+  '/auth/token/renew',
   // Admin routes - server only, called from admin UI directly
   '/admin/account/changeSysOptions',
   '/admin/account/changeType',
@@ -57,6 +59,8 @@ export const serverOnlyRoutes: Array<keyof ApiRouteMap> = [
   '/admin/dataRetention/run',
   '/admin/rateLimit/get',
   '/admin/rateLimit/set',
+  '/admin/enforcement/list',
+  '/admin/enforcement/set',
   '/admin/security/summary',
   '/admin/aiLimits/getAccount',
   '/admin/aiExtraUsage/grant',
@@ -138,9 +142,19 @@ export const clientOnlyRoutes: Array<keyof ApiRouteMap> = [
   '/appbuild/cache/set',
   '/auth/localFamilyStatus',
   '/auth/eraseLocalFamily',
+  '/auth/deleteDeviceOnlyData',
+  '/item/localLibrary/summary',
+  '/item/localLibrary/read',
+  '/item/localLibrary/file',
+  '/item/localLibrary/removeCopied',
+  '/auth/resetLocalPin',
+  '/auth/deviceOnlyFilter/checkAge',
+  '/auth/deviceOnlyAge',
   '/auth/verifyOwnPinpass',
   '/auth/verifyParentPinpass',
   '/auth/switchNeedsFullPassword',
+  '/auth/signInEnded/status',
+  '/auth/adminCodeSignOut',
   '/client/hometab',
   '/item/attachment/pieces/start',
   '/item/attachment/pieces/finish',
@@ -149,6 +163,9 @@ export const clientOnlyRoutes: Array<keyof ApiRouteMap> = [
   '/userfile/pieces/read',
   '/userfile/pieces/close',
   '/client/widget/status',
+  '/client/frame/ticket',
+  '/client/frame/redeem',
+  '/client/frame/tabPage',
   '/native/speechStart',
   '/native/speechStop',
   '/nativeClientCheck',

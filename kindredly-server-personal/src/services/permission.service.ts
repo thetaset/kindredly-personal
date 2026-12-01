@@ -592,7 +592,8 @@ class PermissionService {
       await this._populatePermissionsInheritedFromParentCollections(itemId, permLookup);
     }
 
-    //check if current user should be able to access this info
+    // Checks only admins. /item/permissions/list and /item/permissionsAndReactions/list check every
+    // caller in item.route.ts (SEC-19); internal callers pass skipAccessCheck.
     if ((await ctx.isAdmin()) && !skipAccessCheck && !(ctx.currentUserId in permLookup)) {
       let noAccess = true;
 

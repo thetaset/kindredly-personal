@@ -1,6 +1,7 @@
 /**
- * Block page inspiration (HAT-1216): a picture, a line from a poet or a well-known writer, or both,
- * where the block page's shield used to be, nudging toward something better to do off the screen.
+ * Block page inspiration (HAT-1216): a picture, a line from a poet or a well-known writer, a fact, or
+ * a picture with one of those, where the block page's shield used to be, nudging toward something
+ * better to do off the screen.
  *
  * WHERE THE CONTENT LIVES
  *   The library is authored in `library.ts` beside this file, with its pictures in
@@ -17,10 +18,11 @@
  *   - what a well-formed catalog is, checked at build time and again on the device.
  *
  * Words are always quoted from a real poet or writer, with the work and year; Kindredly writes
- * none. A picture with nothing that fits stands alone.
+ * none. A picture with nothing that fits stands alone. A fact (HAT-1401) is the one place Kindredly
+ * writes the sentence: checked against the source it names, which it links to.
  */
 
-import type { BlockPageDefaultOnFor } from './blockPageDefaults'
+import { BLOCK_PAGE_SHIPPED_ON_FOR, type BlockPageDefaultOnFor } from './blockPageDefaults'
 
 export type InspirationWords = {
   /** The quote. " / " is a line break in a poem. */
@@ -31,6 +33,15 @@ export type InspirationWords = {
   year: string
   /** An English Wikipedia article about the work or the writer, for "find out more". */
   wikipedia?: string
+}
+
+/** A true, surprising fact (HAT-1401), in Kindredly's words, with the source that says so. */
+export type InspirationFact = {
+  text: string
+  /** Who says so, as they name themselves: "NASA". */
+  source: string
+  /** The source's own page that says it. */
+  link: string
 }
 
 export type InspirationPicture = {
@@ -64,6 +75,8 @@ export type InspirationItem = {
   topics: string[]
   picture?: InspirationPicture
   words?: InspirationWords
+  /** Never with `words`: a fact is not a quote (HAT-1401). An app from before it shows the picture alone. */
+  fact?: InspirationFact
   /**
    * Set on an item from a parent's own collection (HAT-1221), made on the device from the library,
    * never in the catalog: its picture is a Kindredly file, its words a note, with no maker or work.
@@ -119,6 +132,11 @@ export type InspirationPerson = { id: string; isAdult: boolean; age: number | nu
 export const INSPIRATION_COLLECTION_YOUNGER = 'younger'
 export const INSPIRATION_COLLECTION_OLDER = 'older'
 export const INSPIRATION_COLLECTION_PHOTOGRAPHS = 'photographs'
+/** By kind rather than age (HAT-1401). */
+export const INSPIRATION_COLLECTION_QUOTES = 'quotes'
+export const INSPIRATION_COLLECTION_PLACES = 'places'
+export const INSPIRATION_COLLECTION_PEOPLE = 'people'
+export const INSPIRATION_COLLECTION_FACTS = 'facts'
 
 /** How long one item stays before the next: long enough to land, short enough to stay fresh. */
 export const INSPIRATION_WINDOW_HOURS = 3
@@ -126,8 +144,9 @@ export const INSPIRATION_WINDOW_HOURS = 3
 const HOUR_MS = 60 * 60 * 1000
 
 /**
- * The collections a person sees before anyone chooses: the one for their age, and the famous
- * photographs. A child with no date of birth gets the younger one; a guardian can change it.
+ * The collections a person sees before anyone chooses: the one for their age, and those that ship
+ * on for everyone or for their age (`BLOCK_PAGE_SHIPPED_ON_FOR`). A child with no date of birth gets
+ * the younger ones; a guardian can change it.
  */
 export function defaultInspirationCollections(
   person: Pick<InspirationPerson, 'isAdult' | 'age'>,
@@ -139,7 +158,9 @@ export function defaultInspirationCollections(
   if (chosen.length) {
     return chosen.filter((c) => c.onFor === 'everyone' || c.onFor === (younger ? 'younger' : 'older')).map((c) => c.id)
   }
-  return [younger ? INSPIRATION_COLLECTION_YOUNGER : INSPIRATION_COLLECTION_OLDER, INSPIRATION_COLLECTION_PHOTOGRAPHS]
+  return Object.entries(BLOCK_PAGE_SHIPPED_ON_FOR)
+    .filter(([, onFor]) => onFor === 'everyone' || onFor === (younger ? 'younger' : 'older'))
+    .map(([id]) => id)
 }
 
 // ── A person setting their own (HAT-1261, HAT-1267) ──────────────────────────────────────────────
@@ -428,6 +449,7 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 const PICTURE_PATH = /^p\/[a-z0-9-]+\.[a-f0-9]{8,}\.(jpg|jpeg|png|webp)$/
 const COLOUR = /^#[0-9a-fA-F]{3,8}$/
 const WIKIPEDIA = /^https:\/\/en\.wikipedia\.org\/wiki\/[^\s?#]+$/
+const WEB_PAGE = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(\/[^\s]*)?$/i
 /** About a tweet's length: a line or two under the picture, never an essay. */
 const ABOUT_MAX = 280
 
@@ -443,6 +465,15 @@ function checkWords(raw: any, where: string, warnings: string[]): InspirationWor
     else warnings.push(`${where}: words' wikipedia must be an en.wikipedia.org/wiki/ link`)
   }
   return words
+}
+
+function checkFact(raw: any, where: string, warnings: string[]): InspirationFact | undefined {
+  if (raw === undefined) return undefined
+  if (!raw || !isText(raw.text) || !isText(raw.source) || typeof raw.link !== 'string' || !WEB_PAGE.test(raw.link)) {
+    warnings.push(`${where}: a fact needs text, source and an https link to the source's page`)
+    return undefined
+  }
+  return { text: raw.text, source: raw.source, link: raw.link }
 }
 
 function checkPicture(raw: any, where: string, warnings: string[]): InspirationPicture | undefined {
@@ -527,8 +558,13 @@ export function sanitizeInspirationCatalog(raw: unknown): { catalog: Inspiration
     if (unknown.length) warnings.push(`${where}: topics not in ${it.collection}: ${unknown.join(', ')}`)
     const picture = checkPicture(it.picture, where, warnings)
     const words = checkWords(it.words, where, warnings)
-    if (!picture && !words) {
-      warnings.push(`${where}: needs a picture, words or both`)
+    let fact = checkFact(it.fact, where, warnings)
+    if (fact && words) {
+      warnings.push(`${where}: words or a fact, not both`)
+      fact = undefined
+    }
+    if (!picture && !words && !fact) {
+      warnings.push(`${where}: needs a picture, words or a fact`)
       continue
     }
     seen.add(it.id)
@@ -539,6 +575,7 @@ export function sanitizeInspirationCatalog(raw: unknown): { catalog: Inspiration
     }
     if (picture) item.picture = picture
     if (words) item.words = words
+    if (fact) item.fact = fact
     items.push(item)
   }
 

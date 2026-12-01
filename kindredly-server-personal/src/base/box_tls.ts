@@ -24,11 +24,18 @@
  * iframe — strictly worse than HTTP. `box_trust_page.ts` (every platform, by hand) and the
  * Companion (BOX-4, desktops, zero-touch) are part of this, not a follow-up.
  *
+ * **Local names only (SEC-13).** A device that trusts the authority trusts whatever it signs, so a
+ * new box's authority carries critical name constraints: it can vouch for `.local` names,
+ * `localhost` and private addresses, and for no website. Anyone who copies `box-ca.key` gets no
+ * more than the box itself had. An authority made before this keeps working as it was, and its
+ * leaves keep every name; a constrained one gets leaves with only the names it covers.
+ *
  * Keys come from Node's own `crypto` (fast, native); the X.509 assembly is node-forge, which is
  * the only pure-JS certificate builder already in the tree.
  */
 import crypto from 'crypto';
 import fs from 'fs';
+import net from 'net';
 import os from 'os';
 import path from 'path';
 import forge from 'node-forge';
@@ -41,6 +48,25 @@ export const RENEW_AT_DAYS_LEFT = 30;
 
 /** The names every box answers to. All three suffix forms are in every leaf, so a collision rename never needs a re-issue. */
 export const BOX_HOSTNAMES = ['kindredly.local', 'kindredly-2.local', 'kindredly-3.local'];
+
+export const NAME_CONSTRAINTS_OID = '2.5.29.30';
+
+/** What a new box's authority may vouch for (SEC-13). The Companion installs one without asking only when it is limited to these. */
+export type AuthorityConstraints = {dns: string[]; ip: Array<{address: string; prefix: number}>};
+
+export const LOCAL_NAME_CONSTRAINTS: AuthorityConstraints = {
+  dns: ['local', 'localhost'],
+  ip: [
+    {address: '10.0.0.0', prefix: 8},
+    {address: '172.16.0.0', prefix: 12},
+    {address: '192.168.0.0', prefix: 16},
+    // Carrier-grade NAT, which Tailscale also uses.
+    {address: '100.64.0.0', prefix: 10},
+    {address: '127.0.0.0', prefix: 8},
+    {address: 'fc00::', prefix: 7},
+    {address: '::1', prefix: 128},
+  ],
+};
 
 export type BoxTlsMaterial = {
   dir: string;
@@ -55,6 +81,8 @@ export type BoxTlsMaterial = {
   /** What the current leaf covers, for change detection. */
   sans: {dns: string[]; ip: string[]};
   leafNotAfter: Date;
+  /** What the authority may vouch for; null for an authority made before SEC-13, which may vouch for anything. */
+  constraints: AuthorityConstraints | null;
 };
 
 const FILES = {
@@ -89,11 +117,21 @@ export function currentLanAddresses(
   return [...new Set([...v4, ...v6])];
 }
 
+/**
+ * The name the box announces for a preferred `hostname`: `KND_BOX_HOSTNAME` is a name without
+ * `.local` (`config.box.hostname`), and `box_announce.ts` announces it with one.
+ */
+export function announcedName(hostname: string | undefined): string | undefined {
+  if (!hostname) return undefined;
+  return hostname.includes('.') ? hostname : `${hostname}.local`;
+}
+
 /** The SAN set a leaf issued right now would carry. */
 export function desiredSans(opts: {hostname?: string; addresses?: string[]} = {}): {dns: string[]; ip: string[]} {
   const osName = os.hostname().split('.')[0].toLowerCase();
   const dns = [...BOX_HOSTNAMES, 'localhost'];
-  if (opts.hostname && !dns.includes(opts.hostname)) dns.push(opts.hostname);
+  // The bare name too, as before: an old authority covers it, and a constrained one drops it.
+  for (const name of [announcedName(opts.hostname), opts.hostname]) if (name && !dns.includes(name)) dns.push(name);
   if (osName && !dns.includes(`${osName}.local`)) dns.push(`${osName}.local`);
   const ip = ['127.0.0.1', ...(opts.addresses ?? currentLanAddresses())];
   return {dns: [...new Set(dns)], ip: [...new Set(ip)]};
@@ -125,8 +163,132 @@ function readIfExists(file: string): string | null {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : null;
 }
 
-/** A root authority for this box. `id` is a short random tag so two boxes' authorities are distinguishable in a trust store. */
-export function createAuthority(): {keyPem: string; certPem: string} {
+function ipBytes(address: string): number[] {
+  if (net.isIPv4(address)) return address.split('.').map(Number);
+  const [head, tail] = address.includes('::') ? address.split('::') : [address, null];
+  const groups = (part: string | null) => (part ? part.split(':').map((g) => parseInt(g, 16)) : []);
+  const front = groups(head);
+  const back = groups(tail);
+  const all = tail === null ? front : [...front, ...new Array(8 - front.length - back.length).fill(0), ...back];
+  return all.flatMap((g) => [g >> 8, g & 0xff]);
+}
+
+/** The address as it is usually written: IPv6 with its longest run of zero groups as `::`. */
+function ipFromBytes(bytes: number[]): string {
+  if (bytes.length === 4) return bytes.join('.');
+  const groups: number[] = [];
+  for (let i = 0; i < bytes.length; i += 2) groups.push((bytes[i] << 8) | bytes[i + 1]);
+  let start = -1;
+  let length = 0;
+  for (let i = 0; i < groups.length; i++) {
+    let j = i;
+    while (j < groups.length && groups[j] === 0) j++;
+    if (j - i > length && j - i > 1) [start, length] = [i, j - i];
+    i = Math.max(i, j);
+  }
+  const hex = (part: number[]) => part.map((g) => g.toString(16)).join(':');
+  return start < 0 ? hex(groups) : `${hex(groups.slice(0, start))}::${hex(groups.slice(start + length))}`;
+}
+
+function maskBytes(prefix: number, length: number): number[] {
+  return Array.from({length}, (_, i) => {
+    const bits = Math.max(0, Math.min(8, prefix - i * 8));
+    return (0xff << (8 - bits)) & 0xff;
+  });
+}
+
+/** The DER of a NameConstraints extension permitting exactly `constraints` (RFC 5280 4.2.1.10). */
+export function nameConstraintsAsn1(constraints: AuthorityConstraints): forge.asn1.Asn1 {
+  const {asn1} = forge;
+  const subtree = (base: forge.asn1.Asn1) => asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [base]);
+  const permitted = [
+    ...constraints.dns.map((name) => subtree(asn1.create(asn1.Class.CONTEXT_SPECIFIC, 2, false, name))),
+    ...constraints.ip.map(({address, prefix}) => {
+      const bytes = ipBytes(address);
+      const value = Buffer.from([...bytes, ...maskBytes(prefix, bytes.length)]).toString('binary');
+      return subtree(asn1.create(asn1.Class.CONTEXT_SPECIFIC, 7, false, value));
+    }),
+  ];
+  return asn1.create(asn1.Class.UNIVERSAL, asn1.Type.SEQUENCE, true, [
+    asn1.create(asn1.Class.CONTEXT_SPECIFIC, 0, true, permitted),
+  ]);
+}
+
+function prefixOf(mask: number[]): number {
+  let bits = 0;
+  for (const byte of mask) {
+    if (byte === 0xff) bits += 8;
+    else {
+      bits += 8 - Math.log2(0x100 - byte);
+      break;
+    }
+  }
+  return bits;
+}
+
+/** What an authority may vouch for, read from the certificate itself; null when it carries no name constraints. */
+export function authorityConstraints(caPem: string): AuthorityConstraints | null {
+  const cert = forge.pki.certificateFromPem(caPem);
+  const ext = (cert.extensions as Array<{id?: string; value?: string}>).find((e) => e.id === NAME_CONSTRAINTS_OID);
+  if (!ext?.value) return null;
+  const {asn1} = forge;
+  const root = asn1.fromDer(ext.value);
+  const permitted = (root.value as forge.asn1.Asn1[]).find(
+    (v) => v.tagClass === asn1.Class.CONTEXT_SPECIFIC && v.type === 0,
+  );
+  const out: AuthorityConstraints = {dns: [], ip: []};
+  for (const subtree of (permitted?.value as forge.asn1.Asn1[]) || []) {
+    const base = (subtree.value as forge.asn1.Asn1[])[0];
+    if (base?.type === 2) out.dns.push(String(base.value).toLowerCase());
+    if (base?.type === 7) {
+      const bytes = [...Buffer.from(String(base.value), 'binary')];
+      const half = bytes.length / 2;
+      out.ip.push({
+        address: ipFromBytes(bytes.slice(0, half)),
+        prefix: prefixOf(bytes.slice(half)),
+      });
+    }
+  }
+  return out;
+}
+
+function dnsWithin(name: string, permitted: string[]): boolean {
+  const n = name.toLowerCase().replace(/\.$/, '');
+  return permitted.some((c) => {
+    const base = c.replace(/^\./, '');
+    return n === base || n.endsWith(`.${base}`);
+  });
+}
+
+/**
+ * The SANs an authority may vouch for. A leaf naming anything else is refused whole by a browser
+ * that checks name constraints, so a constrained authority's leaf leaves the rest out: a global
+ * IPv6 address, a public address, a bare name the router's DNS answers. No constraints, no change.
+ */
+export function sansWithin(
+  sans: {dns: string[]; ip: string[]},
+  constraints: AuthorityConstraints | null,
+): {dns: string[]; ip: string[]} {
+  if (!constraints) return sans;
+  const ranges = new net.BlockList();
+  for (const {address, prefix} of constraints.ip)
+    ranges.addSubnet(address, prefix, net.isIPv6(address) ? 'ipv6' : 'ipv4');
+  return {
+    dns: constraints.dns.length ? sans.dns.filter((name) => dnsWithin(name, constraints.dns)) : sans.dns,
+    ip: constraints.ip.length
+      ? sans.ip.filter((ip) => net.isIP(ip) && ranges.check(ip, net.isIPv6(ip) ? 'ipv6' : 'ipv4'))
+      : sans.ip,
+  };
+}
+
+/**
+ * A root authority for this box. `id` is a short random tag so two boxes' authorities are
+ * distinguishable in a trust store. `constraints` null makes one as a box did before SEC-13.
+ */
+export function createAuthority(constraints: AuthorityConstraints | null = LOCAL_NAME_CONSTRAINTS): {
+  keyPem: string;
+  certPem: string;
+} {
   const keyPem = newRsaKeyPem();
   const key = forge.pki.privateKeyFromPem(keyPem);
   const cert = forge.pki.createCertificate();
@@ -145,6 +307,8 @@ export function createAuthority(): {keyPem: string; certPem: string} {
     {name: 'basicConstraints', cA: true, critical: true},
     {name: 'keyUsage', keyCertSign: true, cRLSign: true, critical: true},
     {name: 'subjectKeyIdentifier'},
+    // Critical, as RFC 5280 requires: a verifier that cannot read it must refuse rather than ignore it.
+    ...(constraints ? [{id: NAME_CONSTRAINTS_OID, critical: true, value: nameConstraintsAsn1(constraints)}] : []),
   ]);
   cert.sign(key, forge.md.sha256.create());
   return {keyPem, certPem: forge.pki.certificateToPem(cert)};
@@ -247,9 +411,12 @@ export function ensureBoxTls(
   }
   // Strip the comment header for consumers: PEM parsers tolerate it, but the DER conversion does not want it.
   const caPemClean = caCertPem.replace(/^#.*\n/gm, '');
+  const constraints = authorityConstraints(caPemClean);
 
-  const wanted = desiredSans({hostname: opts.hostname, addresses: opts.addresses});
-  const primaryName = opts.hostname || BOX_HOSTNAMES[0];
+  const desired = desiredSans({hostname: opts.hostname, addresses: opts.addresses});
+  const wanted = sansWithin(desired, constraints);
+  const named = announcedName(opts.hostname);
+  const primaryName = named && wanted.dns.includes(named) ? named : BOX_HOSTNAMES[0];
   let leafKeyPem = readIfExists(path.join(dir, FILES.leafKey));
   let leafCertPem = readIfExists(path.join(dir, FILES.leafCert));
   let leaf = leafKeyPem && leafCertPem ? safeReadLeaf(leafCertPem) : null;
@@ -263,6 +430,14 @@ export function ensureBoxTls(
     writeSecret(path.join(dir, FILES.leafCert), leafCertPem);
     leaf = {sans: wanted, notAfter: issued.notAfter};
     logger.info(`[box-tls] issued a leaf for ${wanted.dns.join(', ')} + ${wanted.ip.join(', ')} (${reason})`);
+    const left = [
+      ...desired.dns.filter((n) => !wanted.dns.includes(n)),
+      ...desired.ip.filter((ip) => !wanted.ip.includes(ip)),
+    ];
+    if (left.length)
+      logger.info(
+        `[box-tls] left out of the leaf, since the box's authority covers local names only: ${left.join(', ')}`,
+      );
   }
 
   const caDer = Buffer.from(
@@ -278,6 +453,7 @@ export function ensureBoxTls(
     caSha256: sha256Hex(caDer),
     sans: leaf.sans,
     leafNotAfter: leaf.notAfter,
+    constraints,
   };
 }
 
@@ -314,7 +490,7 @@ export function loadBoxTls(opts: {hostname?: string} = {}): BoxTlsMaterial | nul
  */
 export function refreshBoxTls(opts: {hostname?: string} = {}): BoxTlsMaterial | null {
   if (!current) return null;
-  const wanted = desiredSans({hostname: opts.hostname});
+  const wanted = sansWithin(desiredSans({hostname: opts.hostname}), current.constraints);
   if (!leafStale({sans: current.sans, notAfter: current.leafNotAfter}, wanted)) return null;
   current = ensureBoxTls({dir: current.dir, hostname: opts.hostname});
   return current;

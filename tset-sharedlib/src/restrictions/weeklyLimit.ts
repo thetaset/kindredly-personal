@@ -9,7 +9,7 @@
  */
 
 import type { LimitRule } from '../types/usage-limits.types';
-import { withCapsInsideEntertainment } from './entertainmentCaps';
+import { withCapsInsideEntertainment, withLowValueInEntertainment } from './entertainmentCaps';
 
 const HR_OF_MS = 60 * 60 * 1000;
 
@@ -100,8 +100,7 @@ export function heldUsageLimitRules<T extends LimitRule>(rules: T[] | null | und
     if (rule !== sent) changed = true;
     return rule;
   });
-  // Games and Social media can't exceed Entertainment (HAT-1092).
-  const capped = withCapsInsideEntertainment(held);
-  if (capped.lowered.length) return capped.rules;
-  return changed ? held : rules;
+  // Low Value is part of Entertainment (HAT-1389), and Games, Social media and Low Value can't
+  // exceed it (HAT-1092). Both return the array they were given when they change nothing.
+  return withCapsInsideEntertainment(withLowValueInEntertainment(changed ? held : rules)).rules;
 }

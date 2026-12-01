@@ -41,6 +41,8 @@ export function newAppsWaiting(
     // Only where Kindredly offers app blocking: on Windows (DCP-12) a held app was blocked on the
     // computer while App controls listed no switch to allow it (CMP-122).
     if (!canEnforceAppBlocking(platform)) continue
+    // An iPhone's apps are groups a guardian made behind the admin code: never new to them (IOSC-8).
+    if (platform === 'ios') continue
     const entry = { ...app, pkg, platform }
     if (isSystemFurniture(entry) || isNotScreenTimeApp(entry, policy)) continue
     const appId = toDeviceAppId(platform, pkg)

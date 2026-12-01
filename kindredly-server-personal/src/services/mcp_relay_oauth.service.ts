@@ -25,7 +25,7 @@ import {McpRelayChannelRepo, McpRelayChannelRow} from '@/db/mcp_relay_channel.re
 import {getKeyValueStore} from '@/base/runtime.factory';
 import type {KeyValueStore} from '@/base/kv_store';
 import McpRelayService, {personRefusalText} from '@/services/mcp_relay.service';
-import {safeFetchConfig} from '@/utils/safe_fetch';
+import {safeFetchConfig, assertSafeExternalUrl} from '@/utils/safe_fetch';
 
 export const MCP_RELAY_SCOPE = 'kindredly.read';
 export const ACCESS_TOKEN_PREFIX = 'kmra_';
@@ -112,7 +112,10 @@ function cleanName(value: unknown, fallbackFrom: string[]): string {
   }
 }
 
-async function fetchClientMetadata(url: string): Promise<unknown> {
+export async function fetchClientMetadata(url: string): Promise<unknown> {
+  // A literal private address is refused before any connection (SEC-28); hostnames are checked
+  // by the guarded agents when they resolve and connect.
+  assertSafeExternalUrl(url);
   const res = await axios.get(
     url,
     safeFetchConfig({

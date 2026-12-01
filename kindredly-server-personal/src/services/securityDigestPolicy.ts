@@ -81,8 +81,11 @@ export const DIGEST_THRESHOLDS = {
   sourceShare: 0.6,
 } as const;
 
-/** Event types that are never routine, whatever the count. */
-const ALWAYS_ALERT = new Set(['proxy.ssrf_blocked', 'auth.session_revoked_use']);
+/**
+ * Event types that are never routine, whatever the count. No app sends a code of the wrong type
+ * (SEC-1), so each one is someone trying it.
+ */
+const ALWAYS_ALERT = new Set(['proxy.ssrf_blocked', 'auth.session_revoked_use', 'auth.verification_type_mismatch']);
 
 const occurrencesOf = (counts: DigestCount[], eventType: string): number =>
   counts.filter((c) => c.eventType === eventType).reduce((total, c) => total + c.occurrences, 0);

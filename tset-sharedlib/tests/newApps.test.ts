@@ -38,6 +38,15 @@ describe('new apps that wait for a guardian', () => {
     expect(newAppsWaiting(windows, {...base, newAppsBlockedAt: 2})).toEqual([]);
   });
 
+  /** IOSC-8: an iPhone's apps are the groups a guardian made there, behind the admin code. */
+  it("never holds an iPhone's group, however late it was made", () => {
+    const iphone = [
+      { pkg: 'other-apps', label: 'Other apps', platform: 'ios' as any, firstSeenAt: 1 },
+      { pkg: 'selection:abc', label: 'Other browsers', platform: 'ios' as any, firstSeenAt: 9 },
+    ];
+    expect(newAppsWaiting(iphone, {...base, newAppsBlockedAt: 2})).toEqual([]);
+  });
+
   it("never blocks a phone's own screens", () => {
     const phone = [
       { pkg: 'com.x', label: 'X', firstSeenAt: 1 },

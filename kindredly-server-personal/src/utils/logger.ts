@@ -7,8 +7,10 @@ import {config} from '@/config';
 // logs dir
 const logDir: string = config.logDir;
 
-if (!existsSync(logDir)) {
-  mkdirSync(logDir);
+// Only when it writes files: the cloud server logs to stdout, and its image runs as `node`, which
+// cannot make the relative `logs` directory (SEC-39); making it anyway stopped every task at start.
+if (config.logToFiles && !existsSync(logDir)) {
+  mkdirSync(logDir, {recursive: true});
 }
 
 // Define log format

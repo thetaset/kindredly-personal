@@ -19,16 +19,19 @@ services:
     build:
       context: ./
       dockerfile: kindredly-server-personal/Dockerfile
+    # This install's own secrets, made on its first start by
+    # kindredly-server-personal/first_start.sh (SEC-2). Back it up with the database.
+    env_file:
+      - ${HOME}/kindredly-personal-data/personal.env
     environment:
       DB_AUTH_USER: postgres
-      DB_AUTH_PASS: admin
       DB_DBNAME: kindredlydb
       DB_HOSTNAME: postgres
       DB_CLIENT: postgresql
       PERSONAL_SERVER: 'true'
       REDIS_PORT: 6379
       REDIS_HOST: redis
-      NODE_ENV: development
+      NODE_ENV: production
       MIGRATE_OPTION: 
     command: >
       bash -c "/app/kindredly-server-personal/launch_migrate.sh ${MIGRATE_OPTION}"
@@ -52,16 +55,19 @@ services:
       dockerfile: kindredly-server-personal/Dockerfile
     command: >
       bash -c '/app/kindredly-server-personal/launch_task_runner.sh'
+    # This install's own secrets, made on its first start by
+    # kindredly-server-personal/first_start.sh (SEC-2). Back it up with the database.
+    env_file:
+      - ${HOME}/kindredly-personal-data/personal.env
     environment:
       DB_AUTH_USER: postgres
-      DB_AUTH_PASS: admin
       DB_DBNAME: kindredlydb
       DB_HOSTNAME: postgres
       DB_CLIENT: postgresql
       PERSONAL_SERVER: 'true'
       REDIS_PORT: 6379
       REDIS_HOST: redis
-      NODE_ENV: development
+      NODE_ENV: production
     # ports:
     #   - '3000:3000'
     restart: 'unless-stopped'
@@ -83,16 +89,19 @@ services:
     build:
       context: ./
       dockerfile: kindredly-server-personal/Dockerfile
+    # This install's own secrets, made on its first start by
+    # kindredly-server-personal/first_start.sh (SEC-2). Back it up with the database.
+    env_file:
+      - ${HOME}/kindredly-personal-data/personal.env
     environment:
       DB_AUTH_USER: postgres
-      DB_AUTH_PASS: admin
       DB_DBNAME: kindredlydb
       DB_HOSTNAME: postgres
       DB_CLIENT: postgresql
       PERSONAL_SERVER: 'true'
       REDIS_PORT: 6379
       REDIS_HOST: redis
-      NODE_ENV: development
+      NODE_ENV: production
     command: >
       bash -c "/app/kindredly-server-personal/launch_server.sh"
     ports:
@@ -122,9 +131,12 @@ services:
   postgres:
     image: postgres:14.6-bullseye
     # container_name: postgres
+    # POSTGRES_PASSWORD comes from personal.env. Postgres reads it only when the volume is first
+    # made; first_start.sh changes an existing install's password with ALTER USER.
+    env_file:
+      - ${HOME}/kindredly-personal-data/personal.env
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: admin
       POSTGRES_DB: kindredlydb
     # Appliance sizing. Postgres ships defaults meant for a server
     # (shared_buffers=128MB, max_connections=100); this box is a small board.
@@ -149,8 +161,8 @@ services:
       - 'maintenance_work_mem=16MB'
       - '-c'
       - 'effective_cache_size=256MB'
-    ports:
-      - '5435:5432'
+    # No published port: the database is reachable only from the other containers here (SEC-2).
+    # It was published as 5435 with the password admin, so anyone on the network could read it.
     volumes:
       # MUST be /var/lib/postgresql/data -- that is this image's PGDATA. It was
       # mounted at /data, which Postgres never writes to, so the whole database

@@ -7,15 +7,13 @@ import {Queue, RedisOptions, Worker} from 'bullmq';
 import {runJob} from './base/task_dispatch';
 import {cloudRecurringJobs} from './base/recurring_jobs';
 import {initFirebaseIfConfigured} from './base/firebase_init';
+import {redisConnectionOptions} from './base/redis_options';
 
 validateEnv();
 // Jobs send pushes too; without this every one failed in this process.
 initFirebaseIfConfigured();
 
-const connection: RedisOptions = {
-  host: config.redis.host,
-  port: config.redis.port as number,
-};
+const connection: RedisOptions = redisConnectionOptions();
 
 /**
  * The task-runner process: schedules the repeatables and runs the worker.
@@ -38,10 +36,7 @@ class TaskRunner {
     // same retention bound - otherwise the repeatables scheduled below are exactly
     // the jobs that leak. See the note on defaultJobOptions in that file.
     this.queue = new Queue('MainAsyncProc', {
-      connection: {
-        host: config.redis.host,
-        port: config.redis.port as number,
-      },
+      connection: redisConnectionOptions(),
       defaultJobOptions: {
         removeOnComplete: {count: 1000},
         removeOnFail: {count: 5000},

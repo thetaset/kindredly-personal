@@ -130,6 +130,13 @@ export const taskHandlers: Record<TaskRunnerJobTypes, TaskHandler> = {
     return await new CurationReviewService().runDue();
   },
 
+  [TaskRunnerJobTypes.runClassifierLoopAlert]: async () => {
+    // personal-optional: guarded, never reached on a self-hosted server
+    const {alertWhenNewPagesWait} = require('../services/_internal/classifier_loop.service');
+    const {alertWhenTextModelFails} = require('../services/_internal/classifier_text_model.service');
+    return {newPages: await alertWhenNewPagesWait(), textModel: await alertWhenTextModelFails()};
+  },
+
   [TaskRunnerJobTypes.runCatalogMonitor]: async () => {
     // personal-optional: guarded, never reached on a self-hosted server
     const {CatalogMonitorService} = require('../services/_internal/catalog_monitor.service');

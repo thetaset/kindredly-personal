@@ -75,6 +75,21 @@ export class UserSessionRepo extends BaseRepo<UserSession> {
     return await q.update({revokedAt: new Date(), revokedReason: reason}).returning('_id');
   }
 
+  /** When this person's sign-ins were last all ended, and why (SEC-7 step 4), or undefined. */
+  async findCutoff(userId: string): Promise<{validAfterSec: number; reason: string} | undefined> {
+    const row = await this.db('user_session_cutoff' as any)
+      .where({_id: userId})
+      .first();
+    return row ? {validAfterSec: Number((row as any).validAfterSec), reason: String((row as any).reason)} : undefined;
+  }
+
+  async setCutoff(userId: string, validAfterSec: number, reason: string) {
+    await this.db('user_session_cutoff' as any)
+      .insert({_id: userId, validAfterSec, reason, updatedAt: new Date()} as any)
+      .onConflict('_id')
+      .merge(['validAfterSec', 'reason', 'updatedAt'] as any);
+  }
+
   async listActiveForUser(userId: string): Promise<UserSession[]> {
     return await this.query().where({userId}).whereNull('revokedAt').orderBy('lastSeenAt', 'desc');
   }

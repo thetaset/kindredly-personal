@@ -2,7 +2,6 @@ import {HttpException} from '@/exceptions/HttpException';
 import {SERVER_SUPPORTS} from 'tset-sharedlib/api/serverSupports';
 import {UserChangeLogRepo} from '@/db/user_changelog.repo';
 import type {DeviceGrant} from 'tset-sharedlib/restrictions/deviceGrants';
-import {holdOverridesToExtraTimeMax} from 'tset-sharedlib/restrictions/extraTimeMax';
 import {heldUsageLimitRules} from 'tset-sharedlib/restrictions/weeklyLimit';
 import {
   REVISED_OPTION_KEYS,
@@ -1233,17 +1232,6 @@ class UserService {
           updatedOptions.usageLimitsData = {...sentLimits, contentUsageLimits: heldLimits};
         }
       }
-      // HAT-950 rule B: no save gives a limit more extra time a day than its ceiling, whichever
-      // app or assistant wrote it.
-      const nextOverrides = (updatedOptions.ruleOverrideSettings as any)?.ruleOverrides;
-      if ('ruleOverrideSettings' in options && Array.isArray(nextOverrides)) {
-        const held = holdOverridesToExtraTimeMax({
-          overrides: nextOverrides,
-          rules: (updatedOptions.usageLimitsData as any)?.contentUsageLimits || [],
-          extraTimeMax: (updatedOptions.accessControlSettings as any)?.extraTimeMax || null,
-        });
-        updatedOptions.ruleOverrideSettings = {...(updatedOptions.ruleOverrideSettings as object), ruleOverrides: held};
-      }
       this._reportUndeclaredOptionKeys(options);
       // Always allowed (HAT-152): its own key so no limits save can overwrite it. Stored normalized;
       // an empty list is removed rather than kept, so it never looks like a setting.
@@ -1446,6 +1434,8 @@ class UserService {
       verified: false,
       emailChangedAt: new Date(),
     });
+    // A code sent to the old address must not verify the new one (SEC-17).
+    await this.verficationService._deleteVerificationsFor(targetUserId, VerificationType.confirmEmail);
     if (!!email) await this.sendEmailVerification(ctx, targetUserId);
   }
 

@@ -4,8 +4,13 @@
     "userId": "u-1",
     "searches": ["volcanoes", "fractions"],
     "links": [
-      { "title": "Khan Academy math", "url": "https://www.khanacademy.org/math" },
-      { "title": "example.org", "url": "https://example.org/a" }
+      { "title": "Khan Academy math", "url": "https://www.khanacademy.org/math", "itemId": "i1" },
+      { "title": "example.org", "url": "https://example.org/a" },
+      { "title": "Science Vs", "url": "https://podcasts.apple.com/us/podcast/science-vs/id1051557000", "itemId": "i2", "inApp": true, "kindName": "Podcast" }
+    ],
+    "items": [
+      { "itemId": "n1", "title": "Volcano notes", "kindName": "Note" },
+      { "itemId": "c1", "title": "Space collection" }
     ],
     "savedAt": 1763000000000
   },

@@ -32,17 +32,12 @@ import {isOwnAiStored} from 'tset-sharedlib/own-ai';
 import {isValidTimeZone, notifyDeviceSettingsChanged} from './device_settings.service';
 import {bumpDeviceSettingsVersion} from '@/db/device_settings_version.repo';
 import {
-  FAMILY_DOWNTIME_ONE_OFF_MAX,
-  dismissFamilyDowntimeForUser,
-  endFamilyDowntimeNow,
-  keepDismissalsWithinDowntime,
+  familyDowntimeAfterWrite,
   normalizeFamilyDowntime,
-  oneOffProblem,
-  pruneFamilyDowntime,
-  resolveFamilyDowntime,
   type FamilyDowntimeAllow,
   type FamilyDowntimeSchedule,
   type FamilyDowntimeSettings,
+  type FamilyDowntimeWrite,
 } from 'tset-sharedlib/restrictions/familyDowntime';
 import SSEManager from './sse.manager';
 import {FamilyDowntimeNoticeService} from './family_downtime_notice.service';
@@ -128,6 +123,8 @@ class AccountService {
   // ROUTE-METHOD
   async createAccountInvite(ctx: RequestContext, inviteData: {email: string; inviterName: string; message: string}) {
     const {email, inviterName, message} = inviteData;
+    // An invitee joins as an admin, so only an admin may invite (SEC-1); the app shows invites to admins only.
+    await ctx.verifyCurrentUserIsAdmin();
 
     const accountUser = await ctx.getCurrentUser();
 
@@ -507,19 +504,18 @@ class AccountService {
    * which is fine for text nobody edits at the same second and wrong for a button that locks the
    * family's screens.
    *
-   * The result is normalized and pruned, so what is stored is always something every device can
-   * enforce. Every member's device settings version moves in the same transaction, unless
-   * `touchesDevices` is false (a dismissal changes nothing a child's device enforces).
+   * What is stored comes from `familyDowntimeAfterWrite`, the rules a Device Only Mode family's
+   * device applies too. Every member's device settings version moves in the same transaction,
+   * except for a dismissal, which changes nothing a child's device enforces.
    */
   private async _writeFamilyDowntime(
     ctx: RequestContext,
-    mutate: (current: FamilyDowntimeSettings, env: {nowMs: number; timeZone: string | null}) => FamilyDowntimeSettings,
-    opts: {touchesDevices?: boolean} = {},
+    write: FamilyDowntimeWrite,
   ): Promise<{familyDowntime: FamilyDowntimeSettings}> {
     if (!(await ctx.isAdmin())) {
       throw new Error('Not authorized');
     }
-    const touchesDevices = opts.touchesDevices !== false;
+    const touchesDevices = write.kind !== 'dismiss';
     const nowMs = Date.now();
 
     let stored: FamilyDowntimeSettings;
@@ -531,17 +527,7 @@ class AccountService {
       const options = (row.options || {}) as AccountOptions;
       const timeZone = isValidTimeZone(options.familyTimeZone) ? options.familyTimeZone : null;
 
-      const current = pruneFamilyDowntime(normalizeFamilyDowntime(options.familyDowntime), nowMs);
-      // A write that ends the dismissed downtime early ends the dismissal with it.
-      const next = keepDismissalsWithinDowntime(mutate(current, {nowMs, timeZone}), nowMs, timeZone);
-      stored = pruneFamilyDowntime(
-        normalizeFamilyDowntime({...next, updatedAt: nowMs, updatedBy: ctx.currentUserId}),
-        nowMs,
-      );
-
-      if (stored.enabled && stored.schedules.length > 0 && !timeZone) {
-        throw new Error('Set the family timezone before turning on a schedule.');
-      }
+      stored = familyDowntimeAfterWrite(options.familyDowntime, write, {nowMs, timeZone, byUserId: ctx.currentUserId});
 
       await (this.accounts.withTransaction(trx) as AccountRepo).updateWithId(ctx.accountId, {
         options: {...options, familyDowntime: stored},
@@ -579,56 +565,33 @@ class AccountService {
     patch: {enabled?: boolean; schedules?: FamilyDowntimeSchedule[]; allow?: FamilyDowntimeAllow},
   ) {
     const input = patch && typeof patch === 'object' ? patch : {};
-    return this._writeFamilyDowntime(ctx, (current) => ({
-      ...current,
+    return this._writeFamilyDowntime(ctx, {
+      kind: 'update',
       ...('enabled' in input ? {enabled: input.enabled === true} : {}),
       ...('schedules' in input ? {schedules: Array.isArray(input.schedules) ? input.schedules : []} : {}),
-      ...('allow' in input ? {allow: normalizeFamilyDowntime({allow: input.allow}).allow} : {}),
-    }));
-  }
-
-  // ROUTE-METHOD
-  async addFamilyDowntimeOneOff(ctx: RequestContext, startAt: number, endAt: number) {
-    return this._writeFamilyDowntime(ctx, (current, {nowMs}) => {
-      if (!current.enabled) throw new Error('Family Downtime is off. An admin turns it on under Family & Account.');
-      const problem = oneOffProblem(startAt, endAt, nowMs);
-      if (problem) throw new Error(problem);
-      if (current.oneOffs.length >= FAMILY_DOWNTIME_ONE_OFF_MAX) {
-        throw new Error(`You can plan ${FAMILY_DOWNTIME_ONE_OFF_MAX} one-offs at a time. Remove one first.`);
-      }
-      // Minted here, not by the client, so two admins adding at the same moment cannot collide.
-      const oneOff = {id: `oneoff_${uuidv4()}`, startAt, endAt, createdBy: ctx.currentUserId};
-      return {...current, oneOffs: [...current.oneOffs, oneOff]};
+      ...('allow' in input ? {allow: input.allow} : {}),
     });
   }
 
   // ROUTE-METHOD
+  async addFamilyDowntimeOneOff(ctx: RequestContext, startAt: number, endAt: number) {
+    // Minted here, not by the client, so two admins adding at the same moment cannot collide.
+    return this._writeFamilyDowntime(ctx, {kind: 'oneOffAdd', startAt, endAt, id: `oneoff_${uuidv4()}`});
+  }
+
+  // ROUTE-METHOD
   async removeFamilyDowntimeOneOff(ctx: RequestContext, id: string) {
-    return this._writeFamilyDowntime(ctx, (current) => ({
-      ...current,
-      oneOffs: current.oneOffs.filter((o) => o.id !== id),
-    }));
+    return this._writeFamilyDowntime(ctx, {kind: 'oneOffRemove', id});
   }
 
   // ROUTE-METHOD
   async endFamilyDowntimeNow(ctx: RequestContext) {
-    return this._writeFamilyDowntime(ctx, (current, {nowMs, timeZone}) =>
-      endFamilyDowntimeNow(current, nowMs, timeZone, ctx.currentUserId),
-    );
+    return this._writeFamilyDowntime(ctx, {kind: 'endNow'});
   }
 
   // ROUTE-METHOD
   async dismissFamilyDowntime(ctx: RequestContext) {
-    return this._writeFamilyDowntime(
-      ctx,
-      (current, {nowMs, timeZone}) => {
-        if (!resolveFamilyDowntime(current, nowMs, timeZone).active) {
-          throw new Error('Family Downtime is not on right now.');
-        }
-        return dismissFamilyDowntimeForUser(current, nowMs, timeZone, ctx.currentUserId);
-      },
-      {touchesDevices: false},
-    );
+    return this._writeFamilyDowntime(ctx, {kind: 'dismiss'});
   }
 
   // ROUTE-METHOD

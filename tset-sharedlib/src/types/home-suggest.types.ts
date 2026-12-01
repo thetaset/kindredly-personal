@@ -23,6 +23,7 @@ export const HOME_SUGGEST_CATALOG_FILE = 'home-suggest-catalog.json';
 
 export const HOME_SUGGEST_MAX_SEARCHES = 20;
 export const HOME_SUGGEST_MAX_LINKS = 500;
+export const HOME_SUGGEST_MAX_ITEMS = 300;
 export const HOME_SUGGEST_MAX_SITES = 2000;
 export const HOME_SUGGEST_MAX_CATALOG = 1500;
 
@@ -36,15 +37,35 @@ export const HOME_SUGGEST_CHILD_SITE_CATEGORIES: readonly EduValue[] = ['eduval_
  */
 export const HOME_SUGGEST_CHILD_CATALOG_REFUSED: readonly EduValue[] = ['eduval_fun', 'eduval_junk'];
 
-export type HomeSuggestLink = { title: string; url: string };
+export type HomeSuggestLink = {
+  title: string;
+  url: string;
+  /** The library item, so a tap can open it in the app (HAT-1409). Absent in lists written before. */
+  itemId?: string;
+  /**
+   * Kindredly opens it itself (a podcast, a book, a YouTube video): a tap goes to the app with
+   * `itemId`. Absent or false: a tap opens `url` as a website.
+   */
+  inApp?: boolean;
+  /** What it is ("Podcast"), shown under one Kindredly opens itself (HAT-1415). */
+  kindName?: string;
+};
 
-/** The person's own: what they searched for, most recent first, and the links in their library. */
+/**
+ * A library item with no web address (a note, a collection, a file), so the phone finds it by its
+ * title before the app is up; a tap opens it in the app by `itemId` (HAT-1415).
+ */
+export type HomeSuggestItem = { itemId: string; title: string; kindName?: string };
+
+/** The person's own: what they searched for, most recent first, and the links and other items in their library. */
 export type HomeSuggestOwn = {
   v: typeof HOME_SUGGEST_VERSION;
   userId: string;
   searches: string[];
   /** Most recently used first. */
   links: HomeSuggestLink[];
+  /** Most recently used first. Absent in lists written before HAT-1415. */
+  items: HomeSuggestItem[];
   savedAt: number;
 };
 
@@ -133,7 +154,12 @@ export function homeSuggestSiteFor(url: string, byDomain: Map<string, HomeSugges
 }
 
 export function buildHomeSuggestOwn(
-  input: { userId: string; searches: string[]; links: Array<{ title?: unknown; url?: unknown }> },
+  input: {
+    userId: string;
+    searches: string[];
+    links: Array<{ title?: unknown; url?: unknown; itemId?: unknown; inApp?: unknown; kindName?: unknown }>;
+    items?: Array<{ title?: unknown; itemId?: unknown; kindName?: unknown }>;
+  },
   now: number = Date.now(),
 ): HomeSuggestOwn {
   const searches: string[] = [];
@@ -153,10 +179,34 @@ export function buildHomeSuggestOwn(
     const url = webAddress(raw?.url);
     if (!url || seenUrl.has(url)) continue;
     seenUrl.add(url);
-    links.push({ title: text(raw?.title, 120) || homeSuggestHost(url), url });
+    const link: HomeSuggestLink = { title: text(raw?.title, 120) || homeSuggestHost(url), url };
+    const itemId = text(raw?.itemId, 100);
+    if (itemId) {
+      link.itemId = itemId;
+      if (raw?.inApp === true) {
+        link.inApp = true;
+        const kindName = text(raw?.kindName, 40);
+        if (kindName) link.kindName = kindName;
+      }
+    }
+    links.push(link);
   }
 
-  return { v: HOME_SUGGEST_VERSION, userId: input.userId, searches, links, savedAt: now };
+  const items: HomeSuggestItem[] = [];
+  const seenItem = new Set<string>();
+  for (const raw of input.items ?? []) {
+    if (items.length >= HOME_SUGGEST_MAX_ITEMS) break;
+    const itemId = text(raw?.itemId, 100);
+    const title = text(raw?.title, 120);
+    if (!itemId || !title || seenItem.has(itemId)) continue;
+    seenItem.add(itemId);
+    const item: HomeSuggestItem = { itemId, title };
+    const kindName = text(raw?.kindName, 40);
+    if (kindName) item.kindName = kindName;
+    items.push(item);
+  }
+
+  return { v: HOME_SUGGEST_VERSION, userId: input.userId, searches, links, items, savedAt: now };
 }
 
 /**

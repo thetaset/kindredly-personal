@@ -75,6 +75,23 @@ export const standaloneAppRegistry: Record<string, StandaloneAppRegistryEntry> =
     allowedRoles: [],
     allowedAccountTypes: [],
   },
+  // The family word game (HAT-1384), the first family game: played together across the family's
+  // devices, with turn notices (`family_game.service.ts`). Kindredly's own apps are not shown to users
+  // for now (HAT-1374), so it stays `hidden` and opens only for someone who has /apps/wordnest.
+  // Signed in only: a game is the family's, kept with the family.
+  wordnest: {
+    slug: 'wordnest',
+    title: 'Wordnest',
+    summary: 'A word game the whole family plays together, each on their own device or passing one around.',
+    runtimeKind: 'bundled',
+    canonicalPath: '/apps/wordnest',
+    runtimeEntryPath: null,
+    discoverability: 'hidden',
+    requiresLogin: true,
+    featureGate: null,
+    allowedRoles: [],
+    allowedAccountTypes: [],
+  },
   'mindful-minute': {
     slug: 'mindful-minute',
     title: 'Mindful Minute',

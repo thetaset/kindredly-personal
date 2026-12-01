@@ -64,6 +64,11 @@ export interface RemoteStoreOptions {
   encryptionUserId?: string;
   additionalWrappingKeyIds?: string[];
   serverBaseURLOverride?: string;
+  /**
+   * Sent with no sign-in and no parent's override token, even while this device holds them
+   * (SEC-9): a request whose answer replaces the sign-in, to a server a link may have named.
+   */
+  anonymous?: boolean;
 }
 
 export type StreamResult = void

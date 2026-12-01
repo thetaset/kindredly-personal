@@ -1,0 +1,1 @@
+import{d as r,e as i}from"./shared.routerC5FM7DRT.js";import{c as s}from"./useScrollHideBTNaeO4z.js";import{ax as o,a as t}from"./appHandoffGuestDy_V62D1.js";import{r as a}from"./SearchHistoryStoreCW5gihwb.js";function n(){var e;return{userType:(e=t.currentUser)==null?void 0:e.type,isDeveloperMode:o(),isAdvancedMode:i(),canAccess:r,canSeeFriends:s()}}a(n);

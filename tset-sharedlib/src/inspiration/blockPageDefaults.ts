@@ -40,6 +40,11 @@ export const BLOCK_PAGE_SHIPPED_ON_FOR: Record<string, BlockPageDefaultOnFor> = 
   younger: 'younger',
   older: 'older',
   photographs: 'everyone',
+  // By kind (HAT-1401): words-heavy ones from 10, pictures and facts for everyone.
+  quotes: 'older',
+  places: 'everyone',
+  people: 'older',
+  facts: 'everyone',
 }
 
 /** A published collection's id inside the catalog a device puts together. */

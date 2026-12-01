@@ -1,0 +1,1 @@
+import{c2 as e}from"./appHandoffGuestDy_V62D1.js";import{v as t,e as o}from"./vue-runtimeD8_Jc_WX.js";import"./bootstrap-vue-nextBCh8zpND.js";import"./dexie2jmnBxhj.js";import"./cjs-helpersC4iS2aBk.js";const r={};function c(m,n){return o(),t("div")}const f=e(r,[["render",c]]);export{f as default};

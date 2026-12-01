@@ -71,3 +71,45 @@ describe('sharedPageFrom', () => {
     expect(shared?.eduValue).toBeNull();
   });
 });
+
+// HAT-1425: the kinds of page that reached production although the rule should have left them out.
+const lesson = {
+  url: 'https://www.example.org/lessons/fractions',
+  title: 'Adding fractions',
+  description: 'A lesson on adding fractions',
+  text: 'To add fractions with the same denominator, add the numerators.',
+  eduValue: 'eduval_educational',
+  categoryFrom: 'classifier',
+};
+
+describe('pages that reached production although they should not have (HAT-1425)', () => {
+  it('keeps an ordinary page', () => {
+    expect(sharedPageFrom(lesson)?.url).toBe('https://www.example.org/lessons/fractions');
+  });
+
+  it("leaves out a search engine's pages, which show the signed-in account, but keeps its other services", () => {
+    expect(sharedPageFrom({ ...lesson, url: 'https://www.google.com/', text: 'Google Account: Sam Lee' })).toBeNull();
+    expect(shareableAddress('https://www.bing.com/')).toBeNull();
+    expect(shareableAddress('https://translate.google.com/')).toBe('https://translate.google.com/');
+  });
+
+  it("leaves out a machine on the person's own network", () => {
+    for (const url of ['http://127.0.0.1:7878/', 'http://localhost:3031/app', 'http://192.168.1.20/', 'http://printer.local/', 'http://[::1]/']) {
+      expect(shareableAddress(url)).toBeNull();
+    }
+  });
+
+  it("leaves out sign-in, account and admin pages, and Kindredly's own", () => {
+    expect(shareableAddress('https://kindredly.ai/admin.html')).toBeNull();
+    expect(shareableAddress('https://platform.claude.com/oauth/code/success')).toBeNull();
+    expect(shareableAddress('https://shop.example.com/account/orders')).toBeNull();
+    expect(shareableAddress('https://example.com/sign-in')).toBeNull();
+    expect(shareableAddress('https://example.com/accounting-basics')).toBe('https://example.com/accounting-basics');
+  });
+
+  it('takes email addresses out of what it keeps, but not a YouTube handle', () => {
+    expect(sharedPageFrom({ ...lesson, text: 'Questions? Write to sam.lee@example.com today.' })?.text).toBe('Questions? Write to [email] today.');
+    expect(sharedPageFrom({ ...lesson, description: 'help@example.org' })?.description).toBe('[email]');
+    expect(sharedPageFrom({ ...lesson, text: 'Go to channel @kurzgesagt' })?.text).toBe('Go to channel @kurzgesagt');
+  });
+});

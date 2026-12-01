@@ -33,8 +33,13 @@ class FriendService {
     }
   }
 
-  async checkFriendRequestsForNewAccount(ctx: RequestContext, userId, accountId, email) {
-    if (!email) return;
+  /**
+   * Tells a person about the requests sent to their email before they had an account, or before
+   * they verified it. Only for a verified address (SEC-17): called at sign-up, and again when
+   * someone verifies their email.
+   */
+  async checkFriendRequestsForNewAccount(ctx: RequestContext, userId, accountId, email, verified: boolean) {
+    if (!email || !verified) return;
     const friendsIn = await this.friends.findMany({friendUserId: email});
 
     if (friendsIn && friendsIn.length > 0) {
@@ -57,9 +62,13 @@ class FriendService {
 
     const friendsIn = await this.friends.findMany({friendUserId: targetUserId});
 
+    // A request sent to an email is this person's only once they have shown the address is theirs
+    // (SEC-17). Anyone may type any email onto their account, so an unverified one proves nothing.
+    let waitingForVerifiedEmail = 0;
     if (targetUser.email) {
       const friendInByEmail = await this.friends.findMany({friendUserId: targetUser.email});
-      friendsIn.push(...friendInByEmail);
+      if (targetUser.verified) friendsIn.push(...friendInByEmail);
+      else waitingForVerifiedEmail = friendInByEmail.filter((v) => !v.confirmed && v.requester && !v.denied).length;
     }
 
     const requestedOutBound = friendsOut
@@ -108,6 +117,7 @@ class FriendService {
           return v;
         }),
       requestedInBound: requestedInBound.map((v) => combineDicts(v, lookup[v.userId])),
+      ...(waitingForVerifiedEmail > 0 ? {waitingForVerifiedEmail} : {}),
     };
   }
 
@@ -163,8 +173,9 @@ class FriendService {
     let friendEntry2 = await this.friends.findById(id2);
     const nowSt = new Date();
 
-    //incase you didn't have an account (or this email) when friend request occurred
-    if (!friendEntry2 && user.email) {
+    //incase you didn't have an account (or this email) when friend request occurred.
+    // Only for a verified address (SEC-17).
+    if (!friendEntry2 && user.email && user.verified) {
       const emailBasedId = this.createFriendId(friendUserId, user.email);
       friendEntry2 = await this.friends.findById(emailBasedId);
 
@@ -230,16 +241,24 @@ class FriendService {
     const now = new Date();
 
     let friendUser = await this.users.findByEmail(requestData.email);
+    // An account that only says it has this email, without having verified it, is not sent the
+    // request (SEC-17): it goes to the address, and shows on that account once the address is
+    // verified. No invitation to join is mailed, since the address already has an account.
+    // A family member is refused below, as before, verified or not.
+    const unverifiedClaim = !!friendUser && !friendUser.verified && friendUser.accountId != ctx.accountId;
+    if (unverifiedClaim) friendUser = null;
 
-    if (!friendUser) {
+    if (!friendUser && !unverifiedClaim) {
       friendUser = await this.users.findByUsername(requestData.email);
     }
 
     if (!friendUser) {
       console.log('No user with that email exists.');
-      this._createFriendInvite(ctx.currentUserId, ctx.accountId, targetUserId, requestData).catch((e) => {
-        console.log('Error sending friend invite', e);
-      });
+      if (!unverifiedClaim) {
+        this._createFriendInvite(ctx.currentUserId, ctx.accountId, targetUserId, requestData).catch((e) => {
+          console.log('Error sending friend invite', e);
+        });
+      }
       const friendId = requestData.email;
       const id1 = this.createFriendId(targetUserId, friendId);
       const info1 = {

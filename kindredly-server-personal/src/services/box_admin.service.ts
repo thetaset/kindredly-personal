@@ -141,7 +141,7 @@ export class BoxAdminService {
   /** True for an unused, unexpired sign-up code. */
   async signupCodeValid(code: string | null | undefined): Promise<boolean> {
     if (!code) return false;
-    const v = await this.verifications._getVerificationById(code);
+    const v = await this.verifications._getVerificationById(code, VerificationType.boxSignup);
     return v?.type === VerificationType.boxSignup;
   }
 

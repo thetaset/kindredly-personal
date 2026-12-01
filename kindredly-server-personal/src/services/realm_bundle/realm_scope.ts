@@ -78,8 +78,13 @@ export const REALM_TABLE_SCOPES: Readonly<Record<string, RealmTableRule>> = {
   knex_migrations_lock: {scope: 'host', note: 'Migration bookkeeping'},
   sys_info: {scope: 'host', note: 'Host and catalog state'},
   user_session: {scope: 'host', note: 'JWT revocation registry for one host'},
+  user_session_cutoff: {scope: 'host', note: "When a person's sign-ins on this host were last all ended (SEC-7)"},
   user_oauth_secret: {scope: 'host', note: 'Host-coupled provider credentials'},
   stored_secret_backup: {scope: 'host', note: 'Old form of stored passwords and PINs, kept for a rollback (HAT-848)'},
+  storage_key_backup: {
+    scope: 'host',
+    note: "Values written with this host's previous storage key, kept for a rollback (SEC-2)",
+  },
   admin_second_factor: {scope: 'host', note: "The admin console's authenticator code for this host (HAT-529)"},
   agent_key: {scope: 'host', note: "A curation AI's sign-in on this host; only a hash of the key"},
   curation_proposal: {scope: 'host', note: 'AI-proposed changes to public catalog rows; no per-user data'},
@@ -117,6 +122,20 @@ export const REALM_TABLE_SCOPES: Readonly<Record<string, RealmTableRule>> = {
   classification_eval_run: {scope: 'host', note: 'ML artifact'},
   classification_eval_prediction: {scope: 'host', note: 'ML artifact'},
   classification_feedback_report: {scope: 'host', note: 'ML artifact'},
+  classifier_version: {scope: 'host', note: "This host's saved classifier versions; no per-user data"},
+  classifier_activation: {scope: 'host', note: 'Which classifier version this host serves, and its log'},
+  classifier_scorecard: {scope: 'host', note: 'Classifier version scores; no per-user data'},
+  classifier_synth_batch: {scope: 'host', note: 'Synthetic training pages for the classifier; no per-user data'},
+  classifier_synth_recipe: {scope: 'host', note: 'Recipes for synthetic training pages; no per-user data'},
+  device_folder: {
+    scope: 'host',
+    note: "Served by one Companion's link to this host; the Companion ends its folders when linked again, and shares them anew",
+  },
+  device_folder_member: {scope: 'host', note: 'Who may open a device folder on this host; goes with device_folder'},
+  device_folder_key: {
+    scope: 'host',
+    note: 'Folder keys sealed by the Companion for this host; goes with device_folder',
+  },
 
   // --- derived: rebuilt at the destination ----------------------------------
   user_change_log: {scope: 'derived', note: 'Per-host sync journal; destination writes one fullReset per member'},

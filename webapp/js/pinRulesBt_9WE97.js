@@ -1,0 +1,1 @@
+const _="Use at least 4 digits.";function s(E){return/^\d{4,}$/.test(String(E??""))}const D="PARENT_APPROVAL_NEEDED",t="DEVICE_LOCK_REFUSED",A="DEVICE_LOCK_UNAVAILABLE",N="DEVICE_OWNER_NOT_ADULT";export{A as D,_ as N,D as P,N as a,t as b,s as i};

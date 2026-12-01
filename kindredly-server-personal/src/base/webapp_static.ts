@@ -3,6 +3,7 @@ import path from 'path';
 import express, {Application, NextFunction, Request, Response} from 'express';
 import {config} from '@/config';
 import {logger} from '@/utils/logger';
+import {WEB_SCRIPT_POLICY} from 'tset-sharedlib/web-script-policy';
 
 /**
  * Serving the webapp from the server process, so a box is reachable from a browser.
@@ -118,6 +119,9 @@ export function serveWebapp(app: Application): void {
   const frameAncestors = frameAncestorsPolicy();
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('Content-Security-Policy', frameAncestors);
+    // SEC-8: the script policy, report-only until a browser run shows the app works under it. The
+    // page records what it would block; nothing is blocked.
+    res.setHeader('Content-Security-Policy-Report-Only', WEB_SCRIPT_POLICY);
     next();
   });
 

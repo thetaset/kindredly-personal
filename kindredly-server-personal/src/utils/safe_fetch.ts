@@ -45,6 +45,7 @@ const FORBIDDEN_IPV4_CIDRS: Array<[string, number]> = [
   ['172.16.0.0', 12], // private
   ['192.0.0.0', 24], // IETF protocol assignments
   ['192.0.2.0', 24], // documentation
+  ['192.88.99.0', 24], // 6to4 relay anycast
   ['192.168.0.0', 16], // private
   ['198.18.0.0', 15], // benchmarking
   ['198.51.100.0', 24], // documentation
@@ -58,23 +59,45 @@ function isForbiddenIpv4(ip: string): boolean {
   return FORBIDDEN_IPV4_CIDRS.some(([base, bits]) => inCidr(ipInt, base, bits));
 }
 
+/**
+ * The 16 bytes of an IPv6 address, or null when it isn't one. Takes any spelling Node accepts: a
+ * zone id, `::` anywhere, a dotted IPv4 tail, and the hex form Node writes for a mapped address
+ * (`[::ffff:169.254.169.254]` becomes host `::ffff:a9fe:a9fe`, SEC-3).
+ */
+export function ipv6Bytes(ip: string): number[] | null {
+  let s = ip.toLowerCase().replace(/%.*$/, '');
+  if (net.isIPv6(s) === false) return null;
+  const dotted = s.match(/(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (dotted) s = s.slice(0, -dotted[1].length) + '0:0';
+  const halves = s.split('::');
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(':') : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  const groups = halves.length === 2 ? [...head, ...Array(8 - head.length - tail.length).fill('0'), ...tail] : head;
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return null;
+  const bytes = groups.flatMap((g) => [parseInt(g, 16) >> 8, parseInt(g, 16) & 0xff]);
+  if (dotted) bytes.splice(12, 4, ...dotted[1].split('.').map(Number));
+  return bytes;
+}
+
+/**
+ * Only global unicast passes. An IPv6 address that carries an IPv4 one (mapped, translated, NAT64,
+ * 6to4) is judged by that IPv4 address, so no spelling of 169.254.169.254 gets through.
+ */
 function isForbiddenIpv6(ip: string): boolean {
-  const lower = ip.toLowerCase();
-
-  // IPv4-mapped/translated (::ffff:1.2.3.4, 64:ff9b::1.2.3.4) — check the embedded IPv4
-  const v4Match = lower.match(/(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/);
-  if (v4Match && (lower.startsWith('::ffff:') || lower.startsWith('64:ff9b:'))) {
-    return isForbiddenIpv4(v4Match[1]);
-  }
-
-  if (lower === '::' || lower === '::1') return true; // unspecified, loopback
-  if (lower.startsWith('fe8') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')) {
-    return true; // link-local fe80::/10
-  }
-  if (lower.startsWith('fc') || lower.startsWith('fd')) return true; // unique-local fc00::/7
-  if (lower.startsWith('ff')) return true; // multicast
-  if (lower.startsWith('2001:db8:')) return true; // documentation
-  return false;
+  const b = ipv6Bytes(ip);
+  if (!b) return true;
+  const zero = (from: number, to: number) => b.slice(from, to).every((x) => x === 0);
+  const v4At = (i: number) => b.slice(i, i + 4).join('.');
+  if (zero(0, 10) && b[10] === 0xff && b[11] === 0xff) return isForbiddenIpv4(v4At(12)); // ::ffff:0:0/96 mapped
+  if (zero(0, 8) && b[8] === 0xff && b[9] === 0xff && zero(10, 12)) return isForbiddenIpv4(v4At(12)); // ::ffff:0:0:0/96 translated
+  if (b[0] === 0x00 && b[1] === 0x64 && b[2] === 0xff && b[3] === 0x9b && zero(4, 12)) return isForbiddenIpv4(v4At(12)); // 64:ff9b::/96 NAT64
+  if (b[0] === 0x20 && b[1] === 0x02) return isForbiddenIpv4(v4At(2)); // 2002::/16 6to4
+  if (zero(0, 12)) return true; // ::/96: unspecified, loopback, IPv4-compatible
+  if (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x00 && b[3] === 0x00) return true; // 2001::/32 Teredo
+  if (b[0] === 0x20 && b[1] === 0x01 && b[2] === 0x0d && b[3] === 0xb8) return true; // 2001:db8::/32 documentation
+  if (b[0] === 0x3f && b[1] === 0xff && (b[2] & 0xf0) === 0) return true; // 3fff::/20 documentation
+  return (b[0] & 0xe0) !== 0x20; // outside 2000::/3: local, link-local, multicast or reserved
 }
 
 export function isForbiddenIp(ip: string): boolean {
@@ -151,8 +174,52 @@ function guardedLookup(hostname: string, options: any, callback: any) {
 // buffers. `timeout` is the idle-socket reap (it does not abort in-flight
 // requests — DEFAULT_TIMEOUT_MS covers those).
 const AGENT_LIMITS = {keepAlive: true, maxSockets: 64, maxFreeSockets: 8, timeout: 30000};
-const guardedHttpAgent = new http.Agent({lookup: guardedLookup, ...AGENT_LIMITS} as http.AgentOptions);
-const guardedHttpsAgent = new https.Agent({lookup: guardedLookup, ...AGENT_LIMITS} as https.AgentOptions);
+
+// Node never calls `lookup` for a literal address, so the lookup guard alone misses a caller that
+// skips assertSafeExternalUrl. Each new socket is checked again here: a literal forbidden host is
+// refused before dialling, and any socket whose connected address is forbidden is destroyed before
+// the request is written (SEC-3).
+function guardConnection(agentProto: any, agent: http.Agent, args: any[]) {
+  const options = args[0] && typeof args[0] === 'object' ? args[0] : {};
+  const host = String(options.host || options.hostname || '').replace(/^\[|\]$/g, '');
+  if (!allowPrivateNetworkFetch() && net.isIP(host) && isForbiddenIp(host)) {
+    // Through the agent's own callback, so the request emits 'error' (a throw here could escape a
+    // redirect handler).
+    const error = new Error(`Blocked fetch: ${host} is a private address`);
+    const callback = args.find((a) => typeof a === 'function');
+    if (callback) {
+      process.nextTick(() => callback(error));
+      return undefined;
+    }
+    const refused = new net.Socket();
+    process.nextTick(() => refused.destroy(error));
+    return refused;
+  }
+  const socket: net.Socket = agentProto.createConnection.apply(agent, args);
+  if (!allowPrivateNetworkFetch()) {
+    socket.once('connect', () => {
+      if (socket.remoteAddress && isForbiddenIp(socket.remoteAddress)) {
+        socket.destroy(new Error(`Blocked fetch: ${host} connected to a private address`));
+      }
+    });
+  }
+  return socket;
+}
+
+export class GuardedHttpAgent extends http.Agent {
+  createConnection(...args: any[]) {
+    return guardConnection(http.Agent.prototype, this, args);
+  }
+}
+
+class GuardedHttpsAgent extends https.Agent {
+  createConnection(...args: any[]) {
+    return guardConnection(https.Agent.prototype, this, args);
+  }
+}
+
+const guardedHttpAgent = new GuardedHttpAgent({lookup: guardedLookup, ...AGENT_LIMITS} as http.AgentOptions);
+const guardedHttpsAgent = new GuardedHttpsAgent({lookup: guardedLookup, ...AGENT_LIMITS} as https.AgentOptions);
 
 // Redirect targets with literal-IP hosts never hit DNS lookup, so the agent
 // guard can't see them — validate each hop here.

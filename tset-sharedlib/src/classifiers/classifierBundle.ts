@@ -30,6 +30,8 @@ export type ClassifierSetPage = {
   channel?: {handle?: string; name?: string};
   /** YouTube's own category for the video, as its page named it (CLS-23). */
   youtubeGenre?: string;
+  /** The keywords the content script derived from the page's whole text when it was captured (CLS-40). */
+  keywords?: string[];
 };
 
 /** The score a version got on a set in Node, recorded by `classify:bundle`. */

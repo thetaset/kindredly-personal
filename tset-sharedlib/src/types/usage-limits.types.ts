@@ -92,6 +92,18 @@ export interface UsageStatus {
   };
   reqsMet?: boolean;
   usage?: number;
+  /**
+   * HAT-1389: the limit's own time today, present only when time it shares with another limit makes
+   * `usage` differ. Entertainment's `usage` adds Edu-tainment's time past Edu-tainment's own amount;
+   * Games' (with "Games can have more time than Entertainment") is Entertainment's whole day when
+   * that is more. A device's usage seed carries this, since every device works the shared sums itself.
+   */
+  ownUsage?: number;
+  /**
+   * HAT-1389: `usage` by what the child did (`UsageActivityKey`), in ms, only what has time.
+   * Entertainment's includes Edu-tainment's time past its own amount, as `usage` does.
+   */
+  byActivity?: Partial<Record<UsageActivityKey, number>>;
   timeLeft?: number;
   /**
    * This rule blocks right now. NOT "the time is used up": it is also true outside the allowed
@@ -117,6 +129,12 @@ export interface UsageStatus {
 /** Video, Games, Social media and AI (HAT-1359): counted on top of a page's category (HAT-872). */
 export type UsageKindKey = 'video' | 'games' | 'social' | 'ai';
 
+/**
+ * HAT-1389: what a child did, as the Today summary colours it: Games, Social media, AI or Video
+ * where one counts it, in that order, or else the page's category. Each minute has exactly one.
+ */
+export type UsageActivityKey = UsageKindKey | EduValue;
+
 export interface UsageSummaryData {
   overallUsage: UsageStatus;
   contentUsage: UsageStatus[];
@@ -138,6 +156,8 @@ export interface UsageSummaryData {
    * toward a category, so these overlap `eduValueUsage`. Only kinds with time are present.
    */
   kindUsage?: Partial<Record<UsageKindKey, number>>;
+  /** HAT-1389: the day's time by what the child did, each minute once, as `byActivity` splits a limit's. */
+  activityUsage?: Partial<Record<UsageActivityKey, number>>;
   filterContext?: ActivityEventContext;
   noUsageLimits?: boolean;
   /** No limit applies right now: usage limits are paused, or all restrictions are (`restrictionsPaused`). */
@@ -267,15 +287,9 @@ export interface CheckpointRelease {
   releasedBySelf?: boolean;
 }
 
-/**
- * The most extra time a day each limit can be given (HAT-950), by limit id: minutes, 'same' (up to
- * its own daily limit) or 'any'. A limit missing here takes any amount (HAT-998); 0 takes none.
- */
-export type ExtraTimeMax = Record<string, number | 'any' | 'same'>;
-
 export interface AccessControlSettings {
-  /** See ExtraTimeMax. */
-  extraTimeMax?: ExtraTimeMax;
+  // `extraTimeMax`, the most extra time a day per limit (HAT-950), may still be saved for a family
+  // but is no longer read (HAT-1438).
   disableRestrictions?: boolean;
   disableRestrictionsTimeStamp?: number;
   disableRestrictionsExpires?: number;

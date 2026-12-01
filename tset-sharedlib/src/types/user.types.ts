@@ -43,6 +43,12 @@ export interface UserOptions {
   whitelistingEnabled: boolean;
   codeInjectionEnabled: boolean;
   contentFilteringEnabled: boolean;
+  /**
+   * HAT-1410: the parent of a Device Only Mode family made on a phone whose system did not say
+   * they are 18 or over gets the filter a child gets. Set when the family is made; cleared only
+   * when the phone says 18 or over. Device-only, so it never reaches a server.
+   */
+  deviceOnlyFilterFloor?: boolean;
   usageLimitsData?: any;
   /** Always allowed (HAT-152): opens whatever this person's time. See `restrictions/alwaysAllowed.ts`. */
   alwaysAllowed?: AllowList;
@@ -293,6 +299,10 @@ export interface UserPrefsData {
    * fans the value out, and each device only ever reads its own.
    */
   'features.imageImprovement.enabled'?: boolean | null;
+  /** The same agreement, given with the wording that covers Category changes (CLS-12). */
+  'features.imageImprovement.categoryCorrections'?: boolean | null;
+  /** The same agreement, given with the wording that covers pages (CLS-19). */
+  'features.imageImprovement.pages'?: boolean | null;
   'search.defaultEngine'?: SearchProviderId | null;
   /**
    * Search targets/sources the user switched off — see utils/searchTargets.ts.

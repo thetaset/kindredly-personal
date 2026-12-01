@@ -1,0 +1,1 @@
+import{S as e}from"./StoreManagerCPUawcrI.js";import{f as n}from"./appHandoffGuestDy_V62D1.js";const o="kindred:memory-pressure";function t(){n("[MEMORY] freeNonEssentialMemory: releasing cached store instances"),e.clearAllInstances(),typeof window<"u"&&window.dispatchEvent(new CustomEvent(o))}export{o as M,t as f};

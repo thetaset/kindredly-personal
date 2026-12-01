@@ -47,4 +47,20 @@ export class ClassificationDatasetSampleRepo extends BaseRepo<ClassificationData
   async updateWithId(id: number, update: Partial<ClassificationDatasetSampleRow>) {
     return await this.where({_id: id} as any).update(this._updateInput(update as any));
   }
+
+  /** Pages families shared (CLS-19), `limit` at a time after `afterId`, for the daily re-check. */
+  async listSharedPagesAfter(afterId: number, limit: number): Promise<Array<{_id: number; details: any}>> {
+    const rows = await this.query()
+      .where('sourceType', 'sharedPage')
+      .andWhere('_id', '>', afterId)
+      .orderBy('_id', 'asc')
+      .limit(limit)
+      .select('_id', 'details');
+    return (rows as any[]).map((row) => ({_id: Number(row._id), details: row.details}));
+  }
+
+  async deleteByIds(ids: number[]): Promise<number> {
+    if (!ids.length) return 0;
+    return Number(await this.query().whereIn('_id', ids).delete());
+  }
 }

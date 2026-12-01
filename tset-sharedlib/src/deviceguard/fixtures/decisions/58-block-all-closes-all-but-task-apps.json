@@ -1,6 +1,6 @@
 {
   "id": "58-block-all-closes-all-but-task-apps",
-  "behaviour": "\"Block all access\" closes every app but Task-Related and system ones: the game and the learning app close and the calendar stays open. On a phone the other browser closes too, since Kindredly does not filter it; a computer's browsers are left to Kindredly in them (CMP-118, founder 2026-11-23).",
+  "behaviour": "\"Block all access\" closes every app but Task-Related and system ones: the game and the learning app close and the calendar stays open. On a phone the other browser closes too, since Kindredly does not filter it; a computer's browsers are left to Kindredly in them (CMP-118, founder 2026-11-23). A VPN and a remote access app close too, though their Usage type is Unknown (HAT-1436, founder 2026-11-30).",
   "clock": {
     "nowMs": 1789491600000,
     "familyTimeZone": "America/Los_Angeles",
@@ -41,6 +41,16 @@
       "pkg": "com.android.chrome",
       "label": "Chrome",
       "platform": "android"
+    },
+    {
+      "pkg": "com.nordvpn.android",
+      "label": "NordVPN",
+      "platform": "android"
+    },
+    {
+      "pkg": "com.philandro.anydesk",
+      "label": "AnyDesk",
+      "platform": "android"
     }
   ],
   "floor": [],
@@ -75,6 +85,18 @@
       "action": "block",
       "reason": "block-all",
       "ruleId": null
+    },
+    {
+      "pkg": "com.nordvpn.android",
+      "action": "block",
+      "reason": "block-all",
+      "ruleId": null
+    },
+    {
+      "pkg": "com.philandro.anydesk",
+      "action": "block",
+      "reason": "block-all",
+      "ruleId": null
     }
   ],
   "expectDeviceByPlatform": {
@@ -101,6 +123,18 @@
         "pkg": "com.android.chrome",
         "action": "allow",
         "reason": null,
+        "ruleId": null
+      },
+      {
+        "pkg": "com.nordvpn.android",
+        "action": "block",
+        "reason": "block-all",
+        "ruleId": null
+      },
+      {
+        "pkg": "com.philandro.anydesk",
+        "action": "block",
+        "reason": "block-all",
         "ruleId": null
       }
     ]

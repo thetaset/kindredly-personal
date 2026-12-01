@@ -30,7 +30,7 @@ import type {
   DeviceBrowsersLevel,
   DeviceAppPolicyEntry,
 } from '../types/device-guard.types'
-import { parseDeviceAppId, toDeviceAppId, type DevicePlatform } from '../restrictions/deviceAppIds'
+import { isPhonePlatform, parseDeviceAppId, toDeviceAppId, type DevicePlatform } from '../restrictions/deviceAppIds'
 import type { EduValue } from '../content.types'
 
 /** One resolved app: what it is, and which budget it counts under. */
@@ -69,7 +69,7 @@ export function catalogAppId(app: Pick<AppCatalogEntry, 'pkg' | 'platform' | 'ap
  * without anyone touching a setting.
  */
 export function resolveAppCategory(
-  app: Pick<DeviceAppInventoryEntry, 'pkg' | 'androidCategory' | 'platform' | 'hint'>,
+  app: Pick<DeviceAppInventoryEntry, 'pkg' | 'androidCategory' | 'platform' | 'hint' | 'categoryHint'>,
   policy?: DeviceAppPolicy | null,
 ): AppCategoryId {
   const override = policyEntryFor(app, policy)?.categoryId
@@ -98,8 +98,12 @@ export function resolveAppCategory(
  * of these two shapes.
  */
 function inferAppCategory(
-  app: Pick<DeviceAppInventoryEntry, 'pkg' | 'platform' | 'hint'>,
+  app: Pick<DeviceAppInventoryEntry, 'pkg' | 'platform' | 'hint' | 'categoryHint'>,
 ): AppCategoryId | null {
+  // An iPhone group's kind, chosen by the guardian who made it on the phone (IOSC-8). Nothing else
+  // can say what a group of sealed app tokens is.
+  if (app.platform === 'ios' && isAppCategoryId(app.categoryHint)) return app.categoryHint
+
   // Everything in a Steam library is a game. Enumerating them would be endless and
   // is never more accurate than the platform already is.
   if (app.platform === 'steam') return 'games'
@@ -149,7 +153,7 @@ export function isSystemFurniture(
  * filed Terminal as a task, that is a decision, not a mistake to correct.
  */
 export function resolveAppEduValue(
-  app: Pick<DeviceAppInventoryEntry, 'pkg' | 'androidCategory' | 'platform' | 'isSystem' | 'hint'>,
+  app: Pick<DeviceAppInventoryEntry, 'pkg' | 'androidCategory' | 'platform' | 'isSystem' | 'hint' | 'categoryHint'>,
   policy?: DeviceAppPolicy | null,
 ): EduValue {
   const override = policyEntryFor(app, policy)?.eduValue
@@ -268,7 +272,7 @@ export function typeBlockedFor(
   opts: { child?: boolean; platform?: string | null } = {},
 ): boolean {
   if (categoryId !== 'browsers') return !!policy?.blockedCategories?.includes(categoryId)
-  if (opts.platform && opts.platform !== 'android') return false
+  if (opts.platform && !isPhonePlatform(opts.platform)) return false
   return browsersLevelOf(policy, { child: opts.child ?? true }) !== 'any'
 }
 
@@ -365,7 +369,7 @@ export function compileAppPolicy(
   // page uses (override → seed → inference → declared), so an app the parent
   // re-filed by hand is expanded under the category they chose, not ours.
   for (const app of catalog || []) {
-    const phoneBrowser = phoneBrowsersBlocked && app?.categoryId === 'browsers' && (app.platform || 'android') === 'android'
+    const phoneBrowser = phoneBrowsersBlocked && app?.categoryId === 'browsers' && isPhonePlatform(app.platform)
     if (app?.pkg && (blockedCategories.has(app.categoryId) || phoneBrowser)) {
       blocked.add(policyKeyFor(app))
       scopedBlocked.add(catalogAppId(app))

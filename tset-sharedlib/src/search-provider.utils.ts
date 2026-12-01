@@ -1,4 +1,5 @@
 import { REFERENCE_SITE_KIND_ID, SEARCH_ENGINE_KIND_ID } from './kinds/kindRegistry';
+import { isGoogleDomainHost, isGoogleSearchHost } from './google-search-hosts';
 
 export type SearchProviderId = 'google' | 'duckduckgo' | 'bing' | 'brave' | 'ecosia';
 
@@ -39,10 +40,10 @@ const SEARCH_PROVIDER_DEFINITIONS: SearchProviderDefinition[] = [
   {
     id: 'google',
     displayName: 'Google',
-    // Google has many country TLDs (google.com, google.co.uk, google.de, ...);
-    // match them all so non-.com searches aren't mislabeled as ordinary links.
-    matchesHostname: (hostname) => /(^|\.)google\.[a-z.]{2,}$/.test(hostname),
-    matchesLookupHostname: (hostname) => /^(www\.)?google\.[a-z.]{2,}$/.test(hostname),
+    // Every country domain Google publishes (google.com, google.co.uk, google.de, ...), so
+    // non-.com searches aren't mislabeled as ordinary links, and nothing else (SEC-22).
+    matchesHostname: isGoogleDomainHost,
+    matchesLookupHostname: isGoogleSearchHost,
     getPageState: (url, query) => {
       const pathname = (url.pathname || '').toLowerCase();
       if ((pathname === '/' || pathname === '/webhp') && !query) return 'homepage';

@@ -1,6 +1,6 @@
 {
   "id": "50-games-own-time",
-  "behaviour": "Games can have more time than Entertainment (HAT-1092): Entertainment leaves games out, so a game app counts toward Games alone and Entertainment keeps its time for the rest.",
+  "behaviour": "Games can have more time than Entertainment (HAT-1092), and games use Entertainment's time first (HAT-1389): Entertainment leaves games out of what it stops but counts their minutes, so 40 minutes of a game and 10 of YouTube use up Entertainment's 30, while the game goes on toward Games' hour.",
   "clock": {
     "nowMs": 1789491600000,
     "familyTimeZone": "America/Los_Angeles",
@@ -113,9 +113,9 @@
     },
     {
       "pkg": "com.google.android.youtube",
-      "action": "allow",
-      "reason": null,
-      "ruleId": null
+      "action": "block",
+      "reason": "budget-exhausted",
+      "ruleId": "simple-entertainment"
     }
   ],
   "browserNotApplicable": "Device-only: app time exists only on the device. The browser's half, a game page left out of Entertainment, is checkRuleConditions' test (excludes)."

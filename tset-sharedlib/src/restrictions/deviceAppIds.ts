@@ -37,19 +37,53 @@ export function isDesktopPlatform(platform: string | undefined | null): boolean 
  * Linux joined on 2026-09-30 (DCP-13): the same evaluator, fed from X11/Sway/Hyprland where the app in
  * front can be seen, and from the running apps where it cannot (GNOME and KDE on Wayland).
  *
- * iOS is still absent, and for a structural reason rather than an unfinished one: its
- * blocking runs off a device-local `FamilyActivitySelection` that never reaches the
- * server, so a parent's choices cannot reach an iPhone at all.
+ * iOS joined on 2026-12-01 (IOSC-8). Its apps are the groups a guardian makes on the iPhone
+ * (`ios:selection:<id>`) and Other apps; the tokens stay on the phone, but a parent's choice about a
+ * group reaches it as a decision its own compile plans, and the shield closes the group's apps.
  *
  * This exists so the UI can stop offering a control it cannot honour. Showing a live
  * "Blocked" switch beside a Mac app — which the Apps page did before the Companion
  * could act on one — let a parent block something, see "Saved", and get no
  * enforcement whatsoever. Do not widen it ahead of the device.
  */
-const ENFORCING_PLATFORMS: ReadonlySet<string> = new Set(['android', 'macos', 'linux', 'steam']);
+const ENFORCING_PLATFORMS: ReadonlySet<string> = new Set(['android', 'macos', 'linux', 'steam', 'ios']);
 
 export function canEnforceAppBlocking(platform: string | undefined | null): boolean {
   return ENFORCING_PLATFORMS.has(String(platform || 'android'));
+}
+
+/**
+ * A phone: Kindredly is its browser, so the Browsers setting and Block all access close the other
+ * browsers, and apps such as the clock are not screen time. An iPhone is one (IOSC-3), though its
+ * apps are the groups a guardian makes on it.
+ */
+export function isPhonePlatform(platform: string | undefined | null): boolean {
+  const p = String(platform || 'android');
+  return p === 'android' || p === 'ios';
+}
+
+/**
+ * The iPhone's apps that none of the child's groups names (IOSC-4), as one target: iOS never tells an
+ * app what else is installed, so these are closed or left open together. Rules name it
+ * `ios:other-apps`, and the iPhone's compile lists it as an app so Block all access and the Daily
+ * Check-in reach it.
+ */
+export const IOS_OTHER_APPS = 'other-apps';
+
+/**
+ * The prefix of an iPhone group's id (IOSC-7): `ios:selection:<id>`, apps a guardian grouped on the
+ * phone and named there.
+ */
+export const IOS_GROUP_PREFIX = 'selection:';
+
+/** Whether an app is one of the iPhone's groups. */
+export function isIphoneGroup(app: { platform?: string | null; pkg?: string | null } | null | undefined): boolean {
+  return app?.platform === 'ios' && String(app?.pkg || '').startsWith(IOS_GROUP_PREFIX);
+}
+
+/** Whether an app is the iPhone's "Other apps" target. */
+export function isIphoneOtherApps(app: { platform?: string | null; pkg?: string | null } | null | undefined): boolean {
+  return app?.platform === 'ios' && app?.pkg === IOS_OTHER_APPS;
 }
 
 /**

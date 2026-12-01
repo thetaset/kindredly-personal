@@ -14,6 +14,10 @@ export const SECURITY_EVENT_TYPES = {
   AUTH_JWT_REJECTED: 'auth.jwt_rejected',
   AUTH_AGENT_KEY_REJECTED: 'auth.agent_key_rejected',
   AUTH_SESSION_REVOKED_USE: 'auth.session_revoked_use',
+  AUTH_VERIFICATION_TYPE_MISMATCH: 'auth.verification_type_mismatch',
+  AUTH_PROVIDER_SESSION_MISMATCH: 'auth.provider_session_mismatch',
+  AUTHZ_WOULD_REFUSE: 'authz.would_refuse',
+  AUTHZ_REFUSED: 'authz.refused',
   RATELIMIT_EXCEEDED: 'ratelimit.exceeded',
   RATELIMIT_SSE_EXCEEDED: 'ratelimit.sse_exceeded',
   PROXY_SSRF_BLOCKED: 'proxy.ssrf_blocked',
@@ -26,6 +30,7 @@ export const SECURITY_EVENT_TYPES = {
   MODERATION_GATE_FAILED: 'moderation.gate_failed',
   CONFIG_AI_BUDGET_CHANGED: 'config.ai_budget_changed',
   CONFIG_RATE_LIMIT_CHANGED: 'config.rate_limit_changed',
+  CONFIG_ENFORCEMENT_CHANGED: 'config.enforcement_changed',
 } as const;
 
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[keyof typeof SECURITY_EVENT_TYPES];
@@ -158,6 +163,11 @@ export function sanitizeDetail(detail: Record<string, unknown> | undefined): Rec
       'loginType',
       'feature',
       'field',
+      'setting',
+      'appType',
+      'appVersion',
+      'expectedType',
+      'actualType',
     ].includes(key);
 
   for (const [key, value] of Object.entries(detail)) {

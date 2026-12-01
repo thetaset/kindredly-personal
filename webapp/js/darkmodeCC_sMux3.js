@@ -1,0 +1,1 @@
+import{u as e,s as o,c as t,g as a}from"./shared.routerC5FM7DRT.js";import{d}from"./vue-runtimeD8_Jc_WX.js";const m=d({components:{},data:function(){return{}},computed:{darkMode:a.darkMode},methods:{checkDarkMode:t,setUIMode:o,updateUI:e}});export{m};

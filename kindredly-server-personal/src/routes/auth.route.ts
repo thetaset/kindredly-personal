@@ -17,6 +17,8 @@ import {
   removeSensitiveInfoFromUser,
   createCompanionApproval,
   verifyWithRing,
+  checkPreviousSecretToken,
+  tokenLoginRefusal,
 } from '../utils/auth_utils';
 
 import {logger} from '@/utils/logger';
@@ -201,6 +203,58 @@ class AuthRoute implements Routes {
     );
 
     // SCH-OK
+    // Ends a child's sign-ins on one device, from their Signed-in sessions page (SEC-7 step 8, R10).
+    this.router.post(
+      '/auth/signoutDevice',
+      authenticateJWT,
+      body('userId').notEmpty().isString().withMessage('userId is invalid'),
+      body('clientId').notEmpty().isString().withMessage('clientId is invalid'),
+      errorHelper(async (req: ApiReq<'/auth/signoutDevice'>, res) => {
+        const ctx = RequestContext.instance(req);
+        const revokedCount = await this.authService.signoutDevice(ctx, req.body.userId, req.body.clientId);
+        res.status(200).json({success: true, results: {revokedCount}});
+      }),
+    );
+
+    // SCH-OK
+    // A child's phone signed out with the admin code tells the parents at its next sign-in (SEC-7 R12).
+    // Whoever signed in must be in the child's family.
+    this.router.post(
+      '/auth/adminCodeSignOutReport',
+      authenticateJWT,
+      body('childUserId').notEmpty().isString().withMessage('childUserId is invalid'),
+      body('atMs').isNumeric().withMessage('atMs is invalid'),
+      errorHelper(async (req: ApiReq<'/auth/adminCodeSignOutReport'>, res) => {
+        const ctx = RequestContext.instance(req);
+        const child = await ctx.getUserById(req.body.childUserId).catch((): null => null);
+        if (!child || child.accountId !== ctx.accountId) {
+          res.status(403).json({success: false, message: 'Not in this family', statusCode: 403});
+          return;
+        }
+        const {alertAdminCodeSignOut} = require('../services/signInEndedAlert');
+        const alerted = await alertAdminCodeSignOut({childUserId: req.body.childUserId, atMs: Number(req.body.atMs)});
+        res.status(200).json({success: true, results: {alerted}});
+      }),
+    );
+
+    // SCH-OK
+    // Whether a sign-out takes effect yet, or is only recorded (SEC-7 step 3): the Signed-in sessions
+    // page offers Sign out and Sign out everywhere only when it does.
+    this.router.post(
+      '/auth/signOutEffect',
+      authenticateJWT,
+      errorHelper(async (_req: Request, res: Response): Promise<void> => {
+        res.status(200).json({
+          success: true,
+          results: {
+            device: SessionService.instance.refusesEnded('signout_device'),
+            everywhere: SessionService.instance.refusesEnded('signout_everywhere'),
+          },
+        });
+      }),
+    );
+
+    // SCH-OK
     this.router.post(
       '/auth/switchUser',
       authenticateJWT,
@@ -252,6 +306,16 @@ class AuthRoute implements Routes {
           results: {tokenData, overrideUserId: verifiedOverrideUserId, success: true},
         };
         res.json(result);
+      }),
+    );
+
+    // A new sign-in for the same session, before this one ends (SEC-7 step 5).
+    this.router.post(
+      '/auth/token/renew',
+      authenticateJWT,
+      errorHelper(async (req: ApiReq<'/auth/token/renew'>, res) => {
+        const results = await this.authService.renewSignIn(RequestContext.instance(req), req);
+        res.json({success: true, results});
       }),
     );
 
@@ -472,7 +536,7 @@ class AuthRoute implements Routes {
       '/auth/tokenLogin',
       errorHelper(async (req: ApiReq<'/auth/tokenLogin'>, res) => {
         const token = req.body.token;
-        verifyWithRing(token, (err, authInfo) => {
+        verifyWithRing(token, (err, authInfo, viaPrevious) => {
           if (err || !authInfo || typeof authInfo === 'string' || !authInfo.userId) {
             try {
               const jwtFp = crypto
@@ -492,9 +556,20 @@ class AuthRoute implements Routes {
           }
           (async () => {
             try {
+              // A token made with a previous secret is exchanged only for a sign-in this server holds (SEC-2).
+              if (viaPrevious && (await checkPreviousSecretToken(authInfo as any, {req, route: '/auth/tokenLogin'}))) {
+                return res.sendStatus(403);
+              }
+              // Only a sign-in, or a fresh desktop handoff once, is exchanged for a new sign-in (SEC-16).
+              const refusal = await tokenLoginRefusal(authInfo as any, req);
+              if (refusal) {
+                console.error('[auth/tokenLogin] refused:', refusal);
+                return res.sendStatus(403);
+              }
               // A revoked token must not be exchangeable for fresh credentials.
               const sessionCheck = await SessionService.instance.verifyAuthInfoSession(authInfo as any, {
                 context: '/auth/tokenLogin',
+                adopt: !viaPrevious,
               });
               if (!sessionCheck.ok) {
                 return res.sendStatus(403);

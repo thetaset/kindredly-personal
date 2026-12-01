@@ -24,6 +24,7 @@ import {escapeHtml} from '@/utils/text_utils';
 import {selfRemovalApprover} from '@/services/companionSelfRemoval';
 import {RefStateRepo} from '@/db/ref_state.repo';
 import {DeviceUsageService} from '@/services/device_usage.service';
+import {DeviceFolderRepo} from '@/db/device_folder.repo';
 import {USAGE_DEVICE_KEY_STATE, USAGE_REF_ID, USAGE_REPORT_STATE} from 'tset-sharedlib/types/device-guard.types';
 
 const SETTINGS_EVENTS_HEADERS = {
@@ -85,6 +86,23 @@ export function encryptedInventoryShape(
       })),
     },
   };
+}
+
+const deviceFolders = new DeviceFolderRepo();
+
+/**
+ * A removed computer serves nothing again, so the folders it shared stop with it (HAT-1393). Its
+ * Companion stops them itself when unlinked at the computer, but its token is revoked here first, and
+ * a parent's Remove device never reaches it; without this, every member saw the folder "offline"
+ * for good. After the removal, and never failing it: the device is already cut off.
+ */
+async function stopRemovedDeviceFolders(deviceId: string, accountId: string | undefined): Promise<void> {
+  if (!accountId) return;
+  try {
+    await deviceFolders.stopAllByHost(deviceId, accountId);
+  } catch (e) {
+    console.error("device folders: failed to stop a removed device's folders", e);
+  }
 }
 
 class DeviceGuardRoute implements Routes {
@@ -233,6 +251,8 @@ class DeviceGuardRoute implements Routes {
           });
         }
 
+        await stopRemovedDeviceFolders(deviceId, ctx.accountId);
+
         // Audited because of who else can reach it: a child who has used "Unlock
         // settings" is a server-authorized admin for five minutes and can remove
         // their own monitoring. `targetUserId` is not redundant with entityId —
@@ -311,6 +331,8 @@ class DeviceGuardRoute implements Routes {
             stateSubKey: deviceId,
           });
         }
+
+        await stopRemovedDeviceFolders(deviceId, ctx.accountId);
 
         try {
           await AuditLogService.instance.log(ctx, {

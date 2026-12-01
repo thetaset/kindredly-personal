@@ -45,6 +45,7 @@ const typeToTitle = {
   LESSON_PART_DONE: 'Digital citizenship',
   HELPER_REQUEST: 'Helper AI',
   ACTIVITY_REPORT: 'Activity report',
+  FAMILY_GAME_TURN: 'Your move',
 };
 
 /** At most this many lesson notices per child a day: a pack has five parts, and the child's device reports them. */
@@ -912,11 +913,6 @@ class NotificationService {
       .update({
         readAt: null,
       });
-  }
-
-  async verifyEmail(verificationId: string) {
-    const verification = await this.verificationService._getVerificationById(verificationId);
-    if (!verification) return null;
   }
 
   async sendAccessRequestNotification(

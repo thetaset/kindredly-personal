@@ -32,6 +32,7 @@ import { GAME_ATTRIBUTE, hasGameAttribute } from '../restrictions/games';
 import { gamesInConditions } from '../restrictions/gamesList';
 import { AI_APP_IDS, AI_ATTRIBUTE, hasAiAttribute } from '../restrictions/ai';
 import { hasWeeklyTotal, weeklyBudgetMs } from '../restrictions/weeklyLimit';
+import { EDUTAINMENT_RULE_ID, ENTERTAINMENT_RULE_ID, GAMES_RULE_ID, entertainmentCountingGames } from '../restrictions/entertainmentCaps';
 
 const HR_OF_MS = 1000 * 60 * 60
 
@@ -339,6 +340,28 @@ export function isDeviceAppRule(
 }
 
 /**
+ * The rules that reach a device (HAT-1389): those with an app on it (`isDeviceAppRule`), and the
+ * rules they share time with, so the device can work the sums itself. Edu-tainment and Entertainment
+ * go together, and Entertainment goes with Games while games use its time first. One that reaches a
+ * device only for that has no apps there, so it never stops one: it brings its amount and its web
+ * time (the seed). Without it, Edu-tainment's web time past its own was missing from Entertainment on
+ * a phone with no Edu-tainment app. In the order given. `deviceRulesOf` in `DeviceSettingsCompiler.kt`.
+ */
+export function deviceRulesOf(
+  rules: LimitRule[],
+  catalog: AppCatalogEntry[] = [],
+  categoryExpansion: CategoryExpansion = 'all',
+): LimitRule[] {
+  const ids = new Set(rules.filter((rule) => isDeviceAppRule(rule, catalog, categoryExpansion)).map((rule) => rule.id))
+  const present = new Set(rules.map((rule) => rule.id))
+  const pair = (from: string, to: string) => { if (ids.has(from) && present.has(to)) ids.add(to) }
+  if (entertainmentCountingGames(rules)) pair(GAMES_RULE_ID, ENTERTAINMENT_RULE_ID)
+  pair(ENTERTAINMENT_RULE_ID, EDUTAINMENT_RULE_ID)
+  pair(EDUTAINMENT_RULE_ID, ENTERTAINMENT_RULE_ID)
+  return rules.filter((rule) => ids.has(rule.id))
+}
+
+/**
  * The apps a rule leaves out (`excludes`, HAT-1092): an exception such as "Games can have more time
  * than Entertainment" leaves every game app out of Entertainment. Read as the browser reads it
  * (`checkRuleConditions`): games by the Games app type, social media by the social category, a
@@ -457,15 +480,43 @@ function usageSeedFor(
  * Pure, deterministic compile. `now`/tz are passed in (not read from the
  * environment) so the output is reproducible and unit-testable.
  */
+/**
+ * Time one limit takes from another (HAT-1389), as fields on the compiled rules. Every device works
+ * the same sums from them (`ruleEvaluator.ts`, `RuleEvaluator.kt`), and the browser the same in
+ * `UsageSummaryCache`:
+ * - Edu-tainment's `spillIntoRuleId`: once its own day's amount is used, it goes on in what is left of
+ *   Entertainment's, and those minutes count toward Entertainment.
+ * - With "Games can have more time than Entertainment" on, Entertainment's `countAlsoAppIds` are the
+ *   games it leaves out, whose minutes still count toward it (it does not stop them), and Games'
+ *   `budgetFromRuleId` measures Games' amount against Entertainment's whole day, games included:
+ *   games use Entertainment's time first, then their own.
+ * Each field is spread in only where it applies, so any other rule's JSON is unchanged.
+ */
+function withSharedTime(compiled: CompiledDeviceRule[], rules: LimitRule[], catalog: AppCatalogEntry[], categoryExpansion: CategoryExpansion): CompiledDeviceRule[] {
+  const at = (id: string) => compiled.findIndex((rule) => rule.ruleId === id)
+  const ent = at(ENTERTAINMENT_RULE_ID)
+  if (ent < 0) return compiled
+  const out = compiled.slice()
+  const edu = at(EDUTAINMENT_RULE_ID)
+  if (edu >= 0) out[edu] = { ...out[edu], spillIntoRuleId: ENTERTAINMENT_RULE_ID }
+  const games = at(GAMES_RULE_ID)
+  const counting = games >= 0 ? entertainmentCountingGames(rules) : null
+  if (counting) {
+    const withGames = resolveAppIds(counting, catalog, categoryExpansion)
+    const own = out[ent].appIds
+    const countAlso = Array.isArray(withGames) && Array.isArray(own) ? withGames.filter((id) => !own.includes(id)) : []
+    if (countAlso.length) out[ent] = { ...out[ent], countAlsoAppIds: countAlso }
+    out[games] = { ...out[games], budgetFromRuleId: ENTERTAINMENT_RULE_ID }
+  }
+  return out
+}
+
 export function compileDeviceRules(rules: LimitRule[], opts: CompileOptions): CompiledDeviceRuleSet {
   const mode = opts.mode ?? 'block'
   const catalog = opts.appCatalog ?? []
   const categoryExpansion = opts.categoryExpansion ?? 'all'
-  const deviceRules = rules
-    // Arrow, NOT a bare reference: Array.filter passes (value, index, array), so
-    // `isDeviceAppRule` would receive the index as its catalog. See its doc.
-    .filter((rule) => isDeviceAppRule(rule, catalog, categoryExpansion))
-    .map((rule, i) => compileRule(rule, i, mode, catalog, categoryExpansion))
+  const deviceRules = withSharedTime(deviceRulesOf(rules, catalog, categoryExpansion)
+    .map((rule, i) => compileRule(rule, i, mode, catalog, categoryExpansion)), rules, catalog, categoryExpansion)
   return {
     version: opts.version,
     generatedAt: opts.now,

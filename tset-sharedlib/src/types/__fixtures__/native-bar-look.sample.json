@@ -1,0 +1,233 @@
+{
+  "v": 1,
+  "userId": "u-1",
+  "theme": "light",
+  "width": 390,
+  "height": 84,
+  "scale": 3,
+  "fill": "#eeeeeeff",
+  "fontSize": 10.4,
+  "inactive": {
+    "color": "#464646ff",
+    "opacity": 0.76,
+    "labelOpacity": 0.85,
+    "fontWeight": 400
+  },
+  "active": {
+    "color": "#464646ff",
+    "opacity": 1,
+    "labelOpacity": 1,
+    "fontWeight": 600
+  },
+  "launch": {
+    "color": "#464646ff",
+    "opacity": 1,
+    "labelOpacity": 0.85,
+    "fontWeight": 400
+  },
+  "pill": {
+    "w": 52,
+    "h": 30,
+    "color": "#1c8bd042",
+    "pressedActive": "#1c8bd061",
+    "pressedOpacity": 0.5
+  },
+  "tabs": [
+    {
+      "id": "home",
+      "label": "Home",
+      "rect": {
+        "x": 0,
+        "y": 8,
+        "w": 70,
+        "h": 52
+      },
+      "icon": {
+        "x": 23,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "slot": {
+        "x": 23,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "mask": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "maskActive": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "picture": null,
+      "round": false,
+      "text": {
+        "x": 20,
+        "y": 42,
+        "w": 30,
+        "h": 12
+      },
+      "badge": null,
+      "dot": null,
+      "launch": false
+    },
+    {
+      "id": "browser",
+      "label": "Browser",
+      "rect": {
+        "x": 78,
+        "y": 8,
+        "w": 70,
+        "h": 52
+      },
+      "icon": {
+        "x": 101,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "slot": {
+        "x": 101,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "mask": null,
+      "maskActive": null,
+      "picture": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "round": false,
+      "text": {
+        "x": 98,
+        "y": 42,
+        "w": 30,
+        "h": 12
+      },
+      "badge": null,
+      "dot": null,
+      "launch": true
+    },
+    {
+      "id": "library",
+      "label": "Library",
+      "rect": {
+        "x": 156,
+        "y": 8,
+        "w": 70,
+        "h": 52
+      },
+      "icon": {
+        "x": 179,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "slot": {
+        "x": 179,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "mask": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "maskActive": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "picture": null,
+      "round": false,
+      "text": {
+        "x": 176,
+        "y": 42,
+        "w": 30,
+        "h": 12
+      },
+      "badge": null,
+      "dot": null,
+      "launch": false
+    },
+    {
+      "id": "myFeed",
+      "label": "My feed",
+      "rect": {
+        "x": 234,
+        "y": 8,
+        "w": 70,
+        "h": 52
+      },
+      "icon": {
+        "x": 257,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "slot": {
+        "x": 257,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "mask": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "maskActive": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "picture": null,
+      "round": false,
+      "text": {
+        "x": 254,
+        "y": 42,
+        "w": 30,
+        "h": 12
+      },
+      "badge": {
+        "text": "3",
+        "rect": {
+          "x": 282,
+          "y": 10,
+          "w": 16,
+          "h": 14
+        },
+        "fill": "#1c8bd0ff",
+        "color": "#ffffffff",
+        "fontSize": 9,
+        "fontWeight": 700,
+        "radius": 6
+      },
+      "dot": null,
+      "launch": false
+    },
+    {
+      "id": "me",
+      "label": "Me",
+      "rect": {
+        "x": 312,
+        "y": 8,
+        "w": 70,
+        "h": 52
+      },
+      "icon": {
+        "x": 335,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "slot": {
+        "x": 335,
+        "y": 14,
+        "w": 24,
+        "h": 24
+      },
+      "mask": null,
+      "maskActive": null,
+      "picture": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=",
+      "round": true,
+      "text": {
+        "x": 332,
+        "y": 42,
+        "w": 30,
+        "h": 12
+      },
+      "badge": null,
+      "dot": {
+        "rect": {
+          "x": 352,
+          "y": 12,
+          "w": 8,
+          "h": 8
+        },
+        "fill": "#e83e8cff"
+      },
+      "launch": false
+    }
+  ]
+}

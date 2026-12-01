@@ -17,6 +17,7 @@
 
 import type { DeviceAppInventoryEntry, DeviceAppPolicy } from '../types/device-guard.types'
 import { policyEntryFor } from './deviceAppPolicy'
+import { isPhonePlatform } from '../restrictions/deviceAppIds'
 
 export const NOT_SCREEN_TIME_ANDROID: readonly string[] = [
   // Clock
@@ -61,27 +62,32 @@ export const NOT_SCREEN_TIME_ANDROID: readonly string[] = [
 
 const NOT_SCREEN_TIME_SET = new Set(NOT_SCREEN_TIME_ANDROID)
 
-/** An Android app whose time counts toward no limit, unless the parent gave it a usage type. */
+/** A phone's app whose time counts toward no limit, unless the parent gave it a usage type. */
 export function isNotScreenTimeApp(
   app: Pick<DeviceAppInventoryEntry, 'pkg' | 'platform' | 'notScreenTime'>,
   policy?: DeviceAppPolicy | null,
 ): boolean {
-  if (!app?.pkg || (app.platform || 'android') !== 'android') return false
+  if (!app?.pkg || !isPhonePlatform(app.platform)) return false
   if (!app.notScreenTime && !NOT_SCREEN_TIME_SET.has(app.pkg)) return false
   return !policyEntryFor(app, policy)?.eduValue
 }
 
 /**
- * The Android packages the device leaves out of every budget: the list, plus what the inventory
- * marks, minus what the parent gave a usage type. Sorted, so both compilers emit the same array.
+ * The apps a phone leaves out of every budget: on Android the list, and on any phone what the
+ * inventory marks, minus what the parent gave a usage type. Sorted, so both compilers emit the same
+ * array.
  */
 export function compileNotCountedAppIds(
   apps: DeviceAppInventoryEntry[] | null | undefined,
   policy?: DeviceAppPolicy | null,
+  phone: 'android' | 'ios' = 'android',
 ): string[] {
   const out = new Set<string>()
-  for (const pkg of NOT_SCREEN_TIME_ANDROID) {
-    if (isNotScreenTimeApp({ pkg, platform: 'android' }, policy)) out.add(pkg)
+  // The list is Android's packages: an iPhone's apps are the groups a guardian makes, marked by hand.
+  if (phone === 'android') {
+    for (const pkg of NOT_SCREEN_TIME_ANDROID) {
+      if (isNotScreenTimeApp({ pkg, platform: 'android' }, policy)) out.add(pkg)
+    }
   }
   for (const app of apps || []) {
     if (app?.pkg && !app.removed && isNotScreenTimeApp(app, policy)) out.add(app.pkg)

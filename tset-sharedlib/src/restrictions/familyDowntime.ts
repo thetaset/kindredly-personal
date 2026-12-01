@@ -556,3 +556,67 @@ export function dismissFamilyDowntimeForUser(
   dismissals.push({ userId, untilMs: state.endsAtMs })
   return { ...settings, dismissals }
 }
+
+/** One admin's change to Family Downtime: a route under `/account/familyDowntime/`. */
+export type FamilyDowntimeWrite =
+  | { kind: 'update'; enabled?: boolean; schedules?: FamilyDowntimeSchedule[]; allow?: FamilyDowntimeAllow }
+  | { kind: 'oneOffAdd'; startAt: number; endAt: number; id: string }
+  | { kind: 'oneOffRemove'; id: string }
+  | { kind: 'endNow' }
+  | { kind: 'dismiss' }
+
+function applyFamilyDowntimeWrite(
+  current: FamilyDowntimeSettings,
+  write: FamilyDowntimeWrite,
+  env: { nowMs: number; timeZone: string | null; byUserId: string },
+): FamilyDowntimeSettings {
+  const { nowMs, timeZone, byUserId } = env
+  switch (write.kind) {
+    case 'update':
+      return {
+        ...current,
+        ...(write.enabled !== undefined ? { enabled: write.enabled === true } : {}),
+        ...(write.schedules !== undefined ? { schedules: Array.isArray(write.schedules) ? write.schedules : [] } : {}),
+        ...(write.allow !== undefined ? { allow: normalizeFamilyDowntime({ allow: write.allow }).allow } : {}),
+      }
+    case 'oneOffAdd': {
+      if (!current.enabled) throw new Error('Family Downtime is off. An admin turns it on under Family & Account.')
+      const problem = oneOffProblem(write.startAt, write.endAt, nowMs)
+      if (problem) throw new Error(problem)
+      if (current.oneOffs.length >= FAMILY_DOWNTIME_ONE_OFF_MAX) {
+        throw new Error(`You can plan ${FAMILY_DOWNTIME_ONE_OFF_MAX} one-offs at a time. Remove one first.`)
+      }
+      const oneOff = { id: write.id, startAt: write.startAt, endAt: write.endAt, createdBy: byUserId }
+      return { ...current, oneOffs: [...current.oneOffs, oneOff] }
+    }
+    case 'oneOffRemove':
+      return { ...current, oneOffs: current.oneOffs.filter((o) => o.id !== write.id) }
+    case 'endNow':
+      return endFamilyDowntimeNow(current, nowMs, timeZone, byUserId)
+    case 'dismiss':
+      if (!resolveFamilyDowntime(current, nowMs, timeZone).active) throw new Error('Family Downtime is not on right now.')
+      return dismissFamilyDowntimeForUser(current, nowMs, timeZone, byUserId)
+  }
+}
+
+/**
+ * What to store after one write, from what is stored now (`account.options.familyDowntime`). The
+ * server applies it under the account row's lock; a Device Only Mode family's one device applies it
+ * to its own copy (HAT-1421). Normalized and pruned, so what is stored is always something every
+ * device can enforce. Throws an Error whose message is the sentence for the admin.
+ */
+export function familyDowntimeAfterWrite(
+  stored: unknown,
+  write: FamilyDowntimeWrite,
+  env: { nowMs: number; timeZone: string | null; byUserId: string },
+): FamilyDowntimeSettings {
+  const { nowMs, timeZone, byUserId } = env
+  const current = pruneFamilyDowntime(normalizeFamilyDowntime(stored), nowMs)
+  // A write that ends the dismissed downtime early ends the dismissal with it.
+  const next = keepDismissalsWithinDowntime(applyFamilyDowntimeWrite(current, write, env), nowMs, timeZone)
+  const result = pruneFamilyDowntime(normalizeFamilyDowntime({ ...next, updatedAt: nowMs, updatedBy: byUserId }), nowMs)
+  if (result.enabled && result.schedules.length > 0 && !timeZone) {
+    throw new Error('Set the family timezone before turning on a schedule.')
+  }
+  return result
+}

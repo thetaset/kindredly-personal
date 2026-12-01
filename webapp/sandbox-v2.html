@@ -629,6 +629,8 @@ function createKindredlyHostApi(params) {
     : () => String(Date.now()) + '_' + String(Math.random()).slice(2)
 
   const pending = new Map()
+  // Who hears that this app's family data changed on some member's device (HAT-1384).
+  const sharedChangeListeners = new Set()
   let hostToken = null
   let parentOrigin = null
 
@@ -860,6 +862,13 @@ function createKindredlyHostApi(params) {
         delete: async (key, options) => {
           return await hostRequest('sharedRefState', 'delete', { key, ...(options || {}) })
         },
+        // The family's copy changed, on this device or another member's (HAT-1384):
+        // fn({ namespace, key }). Read it again with get. Returns a function that stops listening.
+        onChange: (fn) => {
+          if (typeof fn !== 'function') return () => {}
+          sharedChangeListeners.add(fn)
+          return () => sharedChangeListeners.delete(fn)
+        },
       },
       // Who is using the app (HAT-1169): { id, name, isChild }. The id is this person's in this
       // app only, so two apps cannot match up the same person.
@@ -948,10 +957,22 @@ function createKindredlyHostApi(params) {
 
     window.addEventListener('message', function(event) {
       const data = event && event.data ? event.data : null
-      if (!data || data.type !== 'app-host-api-response') return
+      if (!data || (data.type !== 'app-host-api-response' && data.type !== 'app-shared-state-changed')) return
       if (event && event.source && event.source !== window.parent) return
       if (parentOrigin && typeof event.origin === 'string' && event.origin && event.origin !== parentOrigin) return
       if (!hostToken || data.token !== hostToken) return
+
+      if (data.type === 'app-shared-state-changed') {
+        const change = { namespace: String(data.namespace || ''), key: String(data.key || '') }
+        for (const fn of Array.from(sharedChangeListeners)) {
+          try {
+            fn(change)
+          } catch (e) {
+            console.warn('[kindredly] sharedRefState.onChange listener threw:', e)
+          }
+        }
+        return
+      }
 
       const requestId = String(data.requestId || '')
       if (!requestId) return
@@ -1045,6 +1066,7 @@ window.createKindredlyHostApi = createKindredlyHostApi
     var listeners = []
     var saveTimer = null
     var pendingSave = null
+    var savesInFlight = 0
 
     var store = {
       data: JSON.parse(JSON.stringify(base)),
@@ -1112,6 +1134,7 @@ window.createKindredlyHostApi = createKindredlyHostApi
       pendingSave = Promise.resolve(pendingSave)
         .catch(function () {})
         .then(function () {
+          savesInFlight++
           return target.set(key, snapshot, where)
         })
         .then(function () {
@@ -1122,6 +1145,10 @@ window.createKindredlyHostApi = createKindredlyHostApi
           store.error = (e && e.message) || 'Could not save.'
           console.warn('[knd.store] save failed:', e)
           return false
+        })
+        .then(function (ok) {
+          savesInFlight = Math.max(0, savesInFlight - 1)
+          return ok
         })
       return pendingSave
     }
@@ -1158,6 +1185,31 @@ window.createKindredlyHostApi = createKindredlyHostApi
           return store.data
         })
     })()
+
+    // The family's copy changed on some member's device (HAT-1384): read it again, and tell the app
+    // only when it differs. Skipped while a save from here is waiting or on its way: that save
+    // carries this device's newer change, and its own change notice reads the result back.
+    var live = shared && opts.scope === 'account' ? hostRefState(true) : null
+    if (live && typeof live.onChange === 'function') {
+      live.onChange(function (change) {
+        if (!change || change.namespace !== ns || (change.key && change.key !== key)) return
+        if (saveTimer || savesInFlight) return
+        Promise.resolve(store.ready)
+          .then(function () {
+            return live.get(key, where)
+          })
+          .then(function (stored) {
+            if (saveTimer || savesInFlight) return
+            var value = stored && typeof stored === 'object' && 'value' in stored ? stored.value : stored
+            if (value === undefined || value === null) return
+            var next = mergeDefaults(value, base)
+            if (JSON.stringify(next) === JSON.stringify(store.data)) return
+            store.data = next
+            emit()
+          })
+          .catch(function () {})
+      })
+    }
 
     return store
   }

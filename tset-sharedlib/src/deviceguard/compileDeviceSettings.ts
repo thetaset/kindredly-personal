@@ -27,6 +27,7 @@ import { buildAppCatalog, catalogAppId, chosenBrowsersLevel, compileAppPolicy, t
 import { withNewAppsBlocked } from './newApps'
 import { deviceAppGrants } from '../restrictions/appGrants'
 import { compileNotCountedAppIds } from './notScreenTime'
+import { isIphoneGroup, isIphoneOtherApps, isPhonePlatform } from '../restrictions/deviceAppIds'
 import {
   EARN_ACCESS_DEVICE_HORIZON_DAYS,
   earnAccessDayStarts,
@@ -42,10 +43,12 @@ import { CHECKPOINT_FORBIDDEN_EDU_VALUE, resolveCheckpointMode } from '../restri
 import type { CheckpointException, LimitMatchCondition } from '../types/usage-limits.types'
 import type { EduValue } from '../content.types'
 import { applySchoolDays } from '../restrictions/schoolDays'
+import { withLowValueInEntertainment } from '../restrictions/entertainmentCaps'
 import {
   ALL_DEVICE_APPS,
   applyOverrides,
   compileDeviceRules,
+  deviceRulesOf,
   isDeviceAppRule,
   resolveAppIds,
   type CategoryExpansion,
@@ -95,6 +98,27 @@ function offsetFormatter(timeZone: string): Intl.DateTimeFormat {
     offsetFormatters.set(timeZone, formatter)
   }
   return formatter
+}
+
+/**
+ * The next moment the compiled ruleset goes stale on its own: bonus time, a reward rule or a pause
+ * expiring. The family day ending is checked separately, by date. Mirrors Guard's `nextExpiryMs`; the
+ * computer Companion and the iPhone Companion both read this one.
+ */
+export function nextExpiryMs(settings: DeviceSettings, nowMs: number): number | null {
+  const candidates: number[] = []
+  for (const override of settings.ruleOverrideSettings?.ruleOverrides || []) {
+    const at = Number(override?.expiresAt)
+    if (at > nowMs) candidates.push(at)
+  }
+  for (const rule of settings.usageLimitsData?.temporaryRules || []) {
+    const at = Number(rule?.expiresAtMs)
+    if (at > nowMs) candidates.push(at)
+  }
+  const access = settings.accessControlSettings || {}
+  const pauseEnds = Number(access.disableUsageLimitsExpires)
+  if (access.disableUsageLimits === true && pauseEnds > nowMs) candidates.push(pauseEnds)
+  return candidates.length ? Math.min(...candidates) : null
 }
 
 /** Minutes to add to UTC for local time in `timeZone` at `nowMs`. -420 for Los Angeles in summer. */
@@ -180,8 +204,9 @@ export function compileDeviceSettings(input: DeviceSettingsCompileInput): Compil
   // expired ones). Today is the family's today, not the device's.
   // School days first (HAT-1283): a day off takes the Not school days schedule, and extra time then
   // replaces whichever schedule today has.
+  // Low Value is part of Entertainment's time (HAT-1389), for limits saved before it too.
   const rules = applyOverrides(
-    applySchoolDays(activeLimitRules(settings, nowMs), settings.schoolDays, familyClock(nowMs, familyTimeZone)),
+    applySchoolDays(withLowValueInEntertainment(activeLimitRules(settings, nowMs)), settings.schoolDays, familyClock(nowMs, familyTimeZone)),
     paused ? [] : settings.ruleOverrideSettings?.ruleOverrides,
     dayOfWeekInTimeZone(nowMs, familyTimeZone),
     nowMs,
@@ -195,7 +220,8 @@ export function compileDeviceSettings(input: DeviceSettingsCompileInput): Compil
   const catalog = buildAppCatalog(input.installedApps, policy)
   // A stored `countInUsageLimits: false` is ignored: the switch is gone (HAT-042, BTL-3).
   const categoryExpansion: CategoryExpansion = 'all'
-  const deviceRules = rules.filter((rule) => isDeviceAppRule(rule, catalog, categoryExpansion))
+  // With the rules they share time with (HAT-1389), so their seeds come too.
+  const deviceRules = deviceRulesOf(rules, catalog, categoryExpansion)
 
   // Only rules that reach this device carry a seed, as in the rule sync's `buildUsageSeed`.
   const deviceRuleIds = new Set(deviceRules.map((rule) => rule.id))
@@ -239,8 +265,8 @@ export function compileDeviceSettings(input: DeviceSettingsCompileInput): Compil
   const withDowntime = familyDowntime ? { ...compiled, familyDowntime } : compiled
   const alwaysAllowAppIds = compileAlwaysAllowAppIds(settings.alwaysAllowAppIds)
   // Time that is not screen time (HAT-952); only for a phone, so a computer's ruleset is unchanged.
-  const isPhone = (input.installedApps || []).some((app) => (app?.platform || 'android') === 'android')
-  const notCountedAppIds = isPhone ? compileNotCountedAppIds(input.installedApps, policy) : []
+  const phoneApp = (input.installedApps || []).find((app) => isPhonePlatform(app?.platform))
+  const notCountedAppIds = phoneApp ? compileNotCountedAppIds(input.installedApps, policy, phoneApp.platform === 'ios' ? 'ios' : 'android') : []
   const withNotCounted = notCountedAppIds.length ? { ...withDowntime, notCountedAppIds } : withDowntime
   const withAlwaysAllowed = alwaysAllowAppIds.length ? { ...withNotCounted, alwaysAllowAppIds } : withNotCounted
   // A guardian's yes to one app from a request. Only the live ones; the device re-checks `until`.
@@ -267,8 +293,22 @@ export function compileDeviceSettings(input: DeviceSettingsCompileInput): Compil
  * and on a phone the other browsers, which Kindredly does not filter. Kindredly and the Companion are
  * in the floor, which the device checks first. Null while it is off or has run out. Guard's Kotlin
  * compile ports it (`DeviceSettingsCompiler.compileBlockAll`).
+ *
+ * An iPhone's "Other apps" closes too, though its category is Other: it is every app no group names,
+ * games and social apps included, which on Android each have a category of their own. So does each
+ * of its groups (IOSC-7): its Usage type is Unknown until its kind reaches Kindredly (IOSC-8), and a
+ * group left open keeps its apps open while every other app is closed, since iOS's "every app" is
+ * told which apps to leave out (Firefox in a group stayed usable under Block all access, Printer6,
+ * 2026-12-01).
+ *
+ * VPN & proxy and Remote access close too (HAT-1436, founder 2026-11-30): their Usage type is
+ * Unknown, which kept them open, though each one reaches what Block all access closes. A guardian
+ * who filed one as Task-Related keeps it open, as any Task-Related app.
  */
 export const BLOCK_ALL_OPEN_EDU_VALUES: ReadonlySet<EduValue> = new Set<EduValue>(['eduval_task', 'eduval_unknown'])
+
+/** The app types "Block all access" closes while their Usage type is still Unknown. */
+export const BLOCK_ALL_CLOSED_APP_TYPES: ReadonlySet<string> = new Set(['vpn', 'remote'])
 
 export function compileBlockAll(
   access: { restrictAll?: boolean; restrictAllExpires?: number } | null | undefined,
@@ -279,7 +319,14 @@ export function compileBlockAll(
   const untilMs = Number(access.restrictAllExpires) || 0
   if (untilMs && untilMs <= nowMs) return null
   const appIds = catalog
-    .filter((app) => !BLOCK_ALL_OPEN_EDU_VALUES.has(app.eduValue) || (app.categoryId === 'browsers' && (app.platform || 'android') === 'android'))
+    .filter(
+      (app) =>
+        !BLOCK_ALL_OPEN_EDU_VALUES.has(app.eduValue) ||
+        (app.categoryId === 'browsers' && isPhonePlatform(app.platform)) ||
+        (BLOCK_ALL_CLOSED_APP_TYPES.has(app.categoryId) && app.eduValue === 'eduval_unknown') ||
+        isIphoneOtherApps(app) ||
+        isIphoneGroup(app),
+    )
     .map(catalogAppId)
   return { untilMs, appIds: [...new Set(appIds)].sort() }
 }

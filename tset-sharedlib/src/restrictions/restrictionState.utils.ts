@@ -1,4 +1,23 @@
 import type { UserType } from '../types/user.types'
+import { isUnderAge } from '../date.utils'
+
+/**
+ * A "policy-locked" user is one whose content restrictions must never be dropped: an explicitly
+ * restricted account, or an under-18 non-admin. The one copy of this rule: the apps'
+ * `isPolicyLockedUser` (`tset-client/src/utils/restrictionState.ts`) and the server's
+ * `isChildSignIn` (`tset-server/src/utils/auth_utils.ts`, a sign-in that never ends by time, SEC-7)
+ * both call it, so the server and the apps never disagree on who is a child.
+ *
+ * The apps use it to keep such a user signed in on an auth failure: clearing the session makes every
+ * enforcement layer fail OPEN (unrestricted browsing).
+ */
+export function isPolicyLockedUser(
+  user: { type?: UserType | string | null; dob?: any } | null | undefined,
+): boolean {
+  if (!user) return false
+  if (user.type === 'restricted') return true
+  return isUnderAge(user.dob, 18) === true && user.type !== 'admin'
+}
 
 export type RestrictionBaseMode =
   | 'libraryOnly'

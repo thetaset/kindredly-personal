@@ -7,12 +7,14 @@
     "Address of a row: an http(s) URL's host, lower case, without www., then its path without the query, fragment or trailing slashes, all lower case. A known site's address is its domain; a search and a catalog item without a URL have none. A visited page, tab or library link without an http(s) address is left out.",
     "Words of a row: its title and its address split on anything that is not a letter, a combining mark or a digit, lower case.",
     "Prefix match: the address or the title starts with the term. Word match: every word of the term starts some word of the row. Mid match: the title or the address contains the term, only for a term of two code points or more.",
-    "Tiers: visited pages 0, open tabs 1, a known site whose address or name is the term 2, library links 3, recent searches 4, other known sites 5, catalog 6.",
-    "Order: prefix and word matches before mid matches; then tier; then prefix before word before mid; then the row's place in its own list (each list arrives most recent or most relevant first).",
+    "Tiers: visited pages 0, open tabs 1, a known site whose address or name is the term 2, library links and library items 3, recent searches 4, other known sites 5, catalog 6.",
+    "Order: prefix and word matches before mid matches; then tier; then prefix before word before mid; then the row's place in its own list (each list arrives most recent or most relevant first); at the same place, a library link before a library item.",
     "One row per address with its query string (two videos on one page are two rows; the fragment never counts), a search per its words, a catalog item without a URL per its id; the first one in order that fits its kind's cap stays.",
+    "A visited page whose address with its query is also an open tab's is shown as that tab (its title, its URL), so a tap switches to it instead of opening the page again; otherwise, when it is also a library link's, it is shown as that library link (its title, its URL, its item). Either way it keeps the visited page's place in the order, is still matched on the page's title, and is counted as what it is shown as. The first tab or library link with that address is the one shown (HAT-1409, HAT-1415).",
+    "A library item with no web address (a note, a collection, a file) is shown as a library link without a URL that Kindredly opens itself: matched on its title only, one row per item, never filled in, and counted as a library link (HAT-1415).",
     "At most per kind: visited 4, tab 2, site 3, link 4, search 3, catalog 3; at most 8 in all, taken in order. A row over its kind's cap does not take its address from a row of another kind.",
     "Inline completion: only for a one-word term, and not when the query ends in a space. The first row, in order, whose address gives a completion: its host (or, when the term has a slash, its whole address) starting with the term and longer than it. The completion is the rest of it after the term.",
-    "A row is identified here as kind:url for visited, tab, link and site rows (a site's url is https:// and its domain), search:words, and catalog:id."
+    "A row is identified here as kind:url for visited, tab, link and site rows (a site's url is https:// and its domain), item:id for a library item without a URL, search:words, and catalog:id."
   ],
   "limits": {
     "total": 8,
@@ -113,7 +115,8 @@
         "url": "https://www.youtube.com/@crashcoursekids",
         "type": "link"
       }
-    ]
+    ],
+    "items": []
   },
   "cases": [
     {
@@ -228,7 +231,7 @@
       "inlineUrl": "https://www.khanacademy.org/math/algebra"
     },
     {
-      "name": "a visited page and a library link with the same address are one row, the visited one",
+      "name": "a visited page and a library link with the same address are one row, the library link",
       "query": "duo",
       "sources": {
         "visited": [
@@ -245,9 +248,130 @@
         ]
       },
       "rows": [
-        "visited:https://www.duolingo.com"
+        "link:https://duolingo.com/"
       ],
       "inline": "lingo.com"
+    },
+    {
+      "name": "a visited page shown as its library link is still found by the page's title, before other library links",
+      "query": "facts",
+      "sources": {
+        "visited": [
+          {
+            "url": "https://podcasts.apple.com/us/podcast/science-vs/id1051557000",
+            "title": "Science Vs - Learn the facts - Apple Podcasts"
+          }
+        ],
+        "links": [
+          {
+            "title": "Facts for kids",
+            "url": "https://games.example/facts-for-kids"
+          },
+          {
+            "title": "Science Vs",
+            "url": "https://podcasts.apple.com/us/podcast/science-vs/id1051557000"
+          }
+        ]
+      },
+      "rows": [
+        "link:https://podcasts.apple.com/us/podcast/science-vs/id1051557000",
+        "link:https://games.example/facts-for-kids"
+      ],
+      "inline": null
+    },
+    {
+      "name": "a visited page that is open in a tab is one row, the tab, even when it is a library link too",
+      "query": "pbs",
+      "sources": {
+        "visited": [
+          {
+            "url": "https://www.pbskids.org/games",
+            "title": "PBS KIDS Games"
+          },
+          {
+            "url": "https://pbskids.org/",
+            "title": "PBS KIDS"
+          }
+        ],
+        "tabs": [
+          {
+            "url": "https://pbskids.org/games/",
+            "title": "Games | PBS KIDS"
+          }
+        ],
+        "links": [
+          {
+            "title": "PBS Kids games",
+            "url": "https://pbskids.org/games"
+          }
+        ]
+      },
+      "rows": [
+        "tab:https://pbskids.org/games/",
+        "visited:https://pbskids.org/"
+      ],
+      "inline": "kids.org",
+      "inlineUrl": "https://pbskids.org"
+    },
+    {
+      "name": "a library item with no web address is found by its title, after a library link at the same place",
+      "query": "volc",
+      "sources": {
+        "visited": [],
+        "tabs": [],
+        "links": [
+          {
+            "title": "Volcano games",
+            "url": "https://games.example/volcano"
+          }
+        ],
+        "items": [
+          {
+            "id": "n1",
+            "title": "Volcano notes",
+            "kindName": "Note"
+          },
+          {
+            "id": "c1",
+            "title": "Space collection",
+            "kindName": "Collection"
+          },
+          {
+            "id": "n1",
+            "title": "Volcano notes",
+            "kindName": "Note"
+          }
+        ],
+        "searches": [],
+        "sites": [],
+        "catalog": []
+      },
+      "rows": [
+        "link:https://games.example/volcano",
+        "item:n1"
+      ],
+      "inline": null
+    },
+    {
+      "name": "a library item is never filled in, and only its title is matched",
+      "query": "n1",
+      "sources": {
+        "visited": [],
+        "tabs": [],
+        "links": [],
+        "items": [
+          {
+            "id": "n1",
+            "title": "Volcano notes",
+            "kindName": "Note"
+          }
+        ],
+        "searches": [],
+        "sites": [],
+        "catalog": []
+      },
+      "rows": [],
+      "inline": null
     },
     {
       "name": "at most three recent searches",

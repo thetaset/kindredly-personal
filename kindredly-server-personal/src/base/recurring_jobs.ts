@@ -49,6 +49,15 @@ export const RECURRING_JOBS: readonly RecurringJob[] = [
     profiles: ['cloud'],
   },
   {
+    // The classifier's learning loop (HAT-1426): once 100 or more pages families shared wait to be
+    // labelled, the platform alert receivers hear it, at most once a week. `_internal` only, like
+    // the catalog jobs: a box shares no pages with Kindredly.
+    job: TaskRunnerJobTypes.runClassifierLoopAlert,
+    everyMs: 6 * HOUR,
+    immediately: false,
+    profiles: ['cloud'],
+  },
+  {
     // The catalog monitor (docs/trackers/catalog-monitor-tracker.md). `_internal` only, like the two
     // above: a box has no catalog. Hourly, reading the few items due each time, so every site sees
     // its one read a day spread out; the service does nothing unless CATALOG_MONITOR_ENABLED=true.

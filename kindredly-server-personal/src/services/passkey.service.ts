@@ -14,7 +14,7 @@ import {
 } from 'tset-sharedlib/api';
 import * as crypto from 'crypto';
 import {getKeyValueStore} from '@/base/runtime.factory';
-import {_createToken, removeSensitiveInfoFromUser} from '@/utils/auth_utils';
+import {_createToken, canRenewSignIn, removeSensitiveInfoFromUser} from '@/utils/auth_utils';
 import {UserRepo} from '@/db/user.repo';
 import {KeyEntryRepo} from '@/db/key_entry.repo';
 import {credentialTagFromDigest, passkeyKeyIdsForCredential} from 'tset-sharedlib/passkey-unlock-keys';
@@ -281,7 +281,10 @@ class PasskeyService {
   /**
    * Login with passkey - verifies the passkey and returns a full auth response with token
    */
-  async loginWithPasskey(request: PasskeyAuthenticateRequest): Promise<AuthResponse> {
+  async loginWithPasskey(
+    request: PasskeyAuthenticateRequest,
+    req?: {headers?: Record<string, unknown>},
+  ): Promise<AuthResponse> {
     // First verify the passkey
     const authResult = await this.authenticatePasskey(request);
 
@@ -291,12 +294,16 @@ class PasskeyService {
 
     // Get the user
     const user = await this.userRepo.findById(authResult.userId);
-    if (!user) {
+    if (!user || user.deleted) {
       throw new HttpException(404, 'User not found');
+    }
+    // As the password sign-in does (SEC-16).
+    if (user.disabled) {
+      throw new HttpException(409, 'User account is locked');
     }
 
     // Create token
-    const tokenData = _createToken(user);
+    const tokenData = _createToken(user, {renewable: canRenewSignIn(req)});
 
     // Get password and recovery key for client (if available)
     let passwordForClient = null;

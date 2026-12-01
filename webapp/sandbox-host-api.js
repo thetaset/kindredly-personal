@@ -8,6 +8,8 @@ function createKindredlyHostApi(params) {
     : () => String(Date.now()) + '_' + String(Math.random()).slice(2)
 
   const pending = new Map()
+  // Who hears that this app's family data changed on some member's device (HAT-1384).
+  const sharedChangeListeners = new Set()
   let hostToken = null
   let parentOrigin = null
 
@@ -239,6 +241,13 @@ function createKindredlyHostApi(params) {
         delete: async (key, options) => {
           return await hostRequest('sharedRefState', 'delete', { key, ...(options || {}) })
         },
+        // The family's copy changed, on this device or another member's (HAT-1384):
+        // fn({ namespace, key }). Read it again with get. Returns a function that stops listening.
+        onChange: (fn) => {
+          if (typeof fn !== 'function') return () => {}
+          sharedChangeListeners.add(fn)
+          return () => sharedChangeListeners.delete(fn)
+        },
       },
       // Who is using the app (HAT-1169): { id, name, isChild }. The id is this person's in this
       // app only, so two apps cannot match up the same person.
@@ -327,10 +336,22 @@ function createKindredlyHostApi(params) {
 
     window.addEventListener('message', function(event) {
       const data = event && event.data ? event.data : null
-      if (!data || data.type !== 'app-host-api-response') return
+      if (!data || (data.type !== 'app-host-api-response' && data.type !== 'app-shared-state-changed')) return
       if (event && event.source && event.source !== window.parent) return
       if (parentOrigin && typeof event.origin === 'string' && event.origin && event.origin !== parentOrigin) return
       if (!hostToken || data.token !== hostToken) return
+
+      if (data.type === 'app-shared-state-changed') {
+        const change = { namespace: String(data.namespace || ''), key: String(data.key || '') }
+        for (const fn of Array.from(sharedChangeListeners)) {
+          try {
+            fn(change)
+          } catch (e) {
+            console.warn('[kindredly] sharedRefState.onChange listener threw:', e)
+          }
+        }
+        return
+      }
 
       const requestId = String(data.requestId || '')
       if (!requestId) return

@@ -50,7 +50,8 @@ export type DeviceHealth = {
   /** When the server last received a heartbeat. Null: never. */
   lastHeardAt: number | null
   /** Why it cannot do its job, when `cant-block`: usage access (sees no apps), overlay (Android: cannot shield). */
-  missingPermission: 'usageAccess' | 'overlay' | null
+  /** `screenTime`: an iPhone's Screen Time access, which watching and blocking both need there (IOSC-13). */
+  missingPermission: 'usageAccess' | 'overlay' | 'screenTime' | null
   /** The settings version the device applied, and the latest, when both are known. */
   appliedSettingsVersion: number | null
   latestSettingsVersion: number | null
@@ -59,8 +60,9 @@ export type DeviceHealth = {
    * - `noBrowserAttached`: a computer with no browser running Kindredly. Not "removed" (DCP-10).
    * - `kindredlyMissing`: a phone the Kindredly app was uninstalled from.
    * - `watchOnly`: a platform that records app time but cannot block apps.
-   * - `appTimeUnseen`: a Linux desktop that hides the app in front (GNOME or KDE on Wayland). Blocked
-   *   apps are still closed; app time is not counted.
+   * - `appTimeUnseen`: a Linux desktop that hides the app in front (GNOME or KDE on Wayland), or an
+   *   iPhone, which counts no app time yet (IOSC-11). Blocked apps are still closed; app time is not
+   *   counted.
    * - `accountIsAdmin`: a child's Linux computer whose account is an administrator, so the child can
    *   remove the Companion with sudo (HAT-198).
    */
@@ -91,7 +93,7 @@ export function deviceHealth(
     noBrowserAttached: desktop && status?.bridgeLive === false,
     kindredlyMissing: !desktop && status?.mainAppPresent === false,
     watchOnly: !!status && !canEnforceAppBlocking(status.platform),
-    appTimeUnseen: status?.detection?.kind === 'running',
+    appTimeUnseen: status?.detection?.kind === 'running' || status?.platform === 'ios',
     accountIsAdmin: status?.accountIsAdmin === true,
   } satisfies Omit<DeviceHealth, 'state'>
 
@@ -109,11 +111,17 @@ export function deviceHealth(
   // device fetches it on its next check. Unknown on either side is not "behind".
   if (applied !== null && latest !== null && applied !== latest) return { ...base, state: 'behind' }
 
-  if (status.permissions?.usageAccess === false) {
-    return { ...base, state: 'cant-block', missingPermission: 'usageAccess' }
-  }
-  if (!desktop && !base.watchOnly && status.permissions?.overlay === false) {
-    return { ...base, state: 'cant-block', missingPermission: 'overlay' }
+  // An iPhone answers Android's four permissions from Screen Time access (StatusReport.swift), and
+  // says which access it holds: only that is ever missing there.
+  if (status.platform === 'ios') {
+    if (status.screenTimeAccess === 'off') return { ...base, state: 'cant-block', missingPermission: 'screenTime' }
+  } else {
+    if (status.permissions?.usageAccess === false) {
+      return { ...base, state: 'cant-block', missingPermission: 'usageAccess' }
+    }
+    if (!desktop && !base.watchOnly && status.permissions?.overlay === false) {
+      return { ...base, state: 'cant-block', missingPermission: 'overlay' }
+    }
   }
 
   if (

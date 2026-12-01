@@ -823,7 +823,11 @@ class ItemListService {
         'item_relation.createdAt as relationCreatedAt',
         ...feedbackFieldNaming,
       )
-      .orderBy('order', 'desc');
+      // Rows with the same order (or none) in one fixed order: the device draws its copy by the
+      // same rule while this answers, `compareCollectionRows` in tset-client (HAT-1419).
+      .orderBy('order', 'desc')
+      .orderBy('item_relation.createdAt', 'desc')
+      .orderByRaw('item_relation."_id" COLLATE "C" ASC');
 
     if (typeFilter) {
       query = query.where('item_relation.itemType', typeFilter);

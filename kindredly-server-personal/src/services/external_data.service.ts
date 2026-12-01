@@ -1,4 +1,5 @@
 import {ItemRepo} from '@/db/item.repo';
+import {refuseOrRecord} from '@/utils/access_enforcement';
 import TaskRunnerService from './task_runner.service';
 import ExternalMetaCacheService from './external_meta_cache.service';
 import {RequestContext} from '../base/request_context';
@@ -73,6 +74,33 @@ type SourcePriorityClassificationResult = {
     };
   };
 };
+
+/**
+ * Whether a proxy answer's Content-Type fits the `type` the app asked for (SEC-3). `file` is a
+ * download, so any type fits; `image` and `rss` are checked on their own paths. A `type` no app
+ * sends (`raw`, `data`) fits nothing.
+ */
+export function proxyAnswerTypeAllowed(type: string, contentType: string): boolean {
+  const media = String(contentType || '')
+    .split(';')[0]
+    .trim()
+    .toLowerCase();
+  switch (type) {
+    case 'file':
+    case 'rss':
+      return true;
+    case 'image':
+      return media.startsWith('image/');
+    case 'json':
+      return media === 'application/json' || media === 'text/json' || media.endsWith('+json');
+    case 'audio':
+      return media.startsWith('audio/') || media === 'application/octet-stream';
+    case 'page':
+      return media === 'text/html' || media === 'text/plain';
+    default:
+      return false;
+  }
+}
 
 /**
  * Service for fetching and managing external data (metadata, content classification, proxying)
@@ -792,8 +820,19 @@ class ExternalDataService {
     return `${mediaType || 'application/xml'}; charset=utf-8`;
   }
 
+  /**
+   * A proxy answer is someone else's content, so it must never run as a page on this origin
+   * (SEC-3). The apps read it with fetch, which ignores all three headers.
+   */
+  private setProxyAnswerHeaders(res: Response): void {
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.setHeader('Content-Disposition', 'attachment');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+  }
+
   private sendFeedBody(res: Response, body: string, contentType: string, cacheState: string): void {
     console.log('Proxy feed results on their way', {cacheState});
+    this.setProxyAnswerHeaders(res);
     res.setHeader('Content-Type', contentType || 'application/xml; charset=utf-8');
     // Diagnostic only — no client reads it, and none should. It exists so a
     // "why is this feed stale / why did the origin see so many requests"
@@ -996,7 +1035,7 @@ class ExternalDataService {
         }
       };
 
-      const contentType = response.headers['content-type'] || '';
+      const contentType = String(response.headers['content-type'] || '');
 
       if (response.status !== 200) {
         const verdict = await this.detectUpstreamBlock(type, response, contentType);
@@ -1020,7 +1059,24 @@ class ExternalDataService {
         return;
       }
 
+      // The answer must be the kind of thing asked for (SEC-3), so the proxy can't relay an
+      // arbitrary page or service. Record-only until PROXY_TYPE_ENFORCEMENT is switched on.
+      if (!proxyAnswerTypeAllowed(type, contentType)) {
+        const refuse = refuseOrRecord('PROXY_TYPE_ENFORCEMENT', {
+          req: (res as any).req,
+          route: '/userdata/proxy',
+          reason: 'answer_type',
+          detail: {feature: type.slice(0, 16), field: contentType.split(';')[0].trim().slice(0, 64)},
+        });
+        if (refuse) {
+          closeUpstream();
+          res.status(502).send('Upstream resource was not the type asked for');
+          return;
+        }
+      }
+
       console.log('Proxy results on their way');
+      this.setProxyAnswerHeaders(res);
       res.setHeader('Content-Type', contentType);
       // axios maxContentLength doesn't apply to streams — cap manually so the
       // proxy can't be used to relay unbounded payloads. Errors on either

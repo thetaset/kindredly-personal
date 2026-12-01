@@ -1,4 +1,5 @@
 import {KEY_DIL} from '@/templates/email.templates';
+import {recordSecurityEvent, SECURITY_EVENT_TYPES} from '@/services/security_event.service';
 
 import {ItemRepo} from '@/db/item.repo';
 import {ItemRelationRepo} from '@/db/item_relation.repo';
@@ -177,8 +178,28 @@ class ItemRelationService {
     if (!(await this.permissionService._hasEditPermissionDirectOrAsAdmin(ctx, collectionId))) {
       throw new Error("User doesn't have permission to edit collection");
     }
+    // Only this collection's entries are written, each at its place in the list as sent (SEC-27).
+    // Skipping another collection's ids can't change this collection's order, so no setting.
+    const ids = (itemRelationIds || []).filter((id): id is string => typeof id === 'string' && !!id);
+    const relations = ids.length ? await this.itemRelations.findWhereIn('_id', ids) : [];
+    const inCollection = new Set(relations.filter((r: any) => r?.collectionId === collectionId).map((r: any) => r._id));
+    let skipped = 0;
     for (let i = 0; i < itemRelationIds.length; i++) {
+      if (!inCollection.has(itemRelationIds[i])) {
+        skipped += 1;
+        continue;
+      }
       await this.itemRelations.updateWithId(itemRelationIds[i], {order: i});
+    }
+    if (skipped > 0) {
+      recordSecurityEvent({
+        eventType: SECURITY_EVENT_TYPES.AUTHZ_WOULD_REFUSE,
+        severity: 'warn',
+        route: '/collection/order/update',
+        actorUserId: ctx.currentUserId || null,
+        actorAccountId: ctx.accountId || null,
+        detail: {reason: 'order_other_collection', skipped, collectionId},
+      });
     }
   }
 

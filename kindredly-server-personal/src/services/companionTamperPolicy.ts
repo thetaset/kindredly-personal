@@ -480,4 +480,7 @@ const EVENT_COPY: Record<DeviceTamperKind, (device: string) => string> = {
     `Kindredly's link to your family was deleted on ${device}. It put the link back and is protecting again.`,
   stayDownForged: (device) =>
     `Kindredly was kept closed on ${device} for up to 30 minutes without the admin code. It's running again.`,
+  // iPhone (IOSC-13): the effect, as for Android's usage access.
+  screenTimeAccessRevoked: (device) =>
+    `Screen Time access for Kindredly Companion was turned off on ${device}, so your limits don't apply there.`,
 };

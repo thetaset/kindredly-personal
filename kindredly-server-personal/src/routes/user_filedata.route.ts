@@ -3,6 +3,9 @@ import UserFileService from '@/services/user_file.service';
 import {streamToBase64} from '@/utils/binary_utils';
 import {awaitWritableDrain} from '@/utils/stream_utils';
 import {isServableImageName} from '@/utils/public_image_name';
+import {publicContentKind, publicContentType} from '@/utils/public_content_key';
+import {refuseOrRecord} from '@/utils/access_enforcement';
+import {setStoredFileHeaders} from '@/utils/stored_file_headers';
 import {Routes} from '@interfaces/routes.interface';
 import express, {Router} from 'express';
 import {ApiReq} from '@/types/api-types';
@@ -35,20 +38,40 @@ class UserFileDataRoute implements Routes {
       });
     };
 
-    // Used for public profile images and other public content
-    // TODO: also used for deprecated post images
+    // NO AUTH: profile pictures and pictures in posts from before post files were encrypted, and
+    // nothing else in user storage (SEC-5, utils/public_content_key.ts).
     this.router.get(
       '/content/:refType/:refId/:filename',
       errorHelper(async (req, res, next) => {
         try {
           const {filename, refType, refId} = req.params;
 
+          const kind = publicContentKind(refType, refId, filename);
+          const hasRecord =
+            kind === 'postPicture' && !!(await this.userFileService.findFileRecordByRef(refId, refType, filename));
+          if (!kind || hasRecord) {
+            const refuse = refuseOrRecord('USERFILE_ACCESS_ENFORCEMENT', {
+              req,
+              route: '/content/',
+              reason: hasRecord ? 'content_user_file' : 'content_not_picture',
+              detail: {feature: String(refType).slice(0, 16)},
+            });
+            if (refuse) {
+              res.sendStatus(404);
+              return;
+            }
+          }
+
           const s = await this.userFileService.fileAccessProvider.getUserDataStream(refType, refId, filename);
           s.on('error', function (e) {
             next();
           });
-          if (filename.endsWith('.jpeg')) {
-            res.set('Content-Type', 'image/jpeg');
+          // An SVG picture opened on its own must not run as a page on this origin; in <img> it shows
+          // as before.
+          setStoredFileHeaders(res, null);
+          const contentType = publicContentType(filename);
+          if (contentType) {
+            res.set('Content-Type', contentType);
           }
           res.set('Cache-Control', 'public, max-age=31557600');
           s.pipe(res);
@@ -73,6 +96,7 @@ class UserFileDataRoute implements Routes {
           s.on('error', function (e) {
             next();
           });
+          setStoredFileHeaders(res, null);
           res.set('Content-Type', 'image/jpeg');
           // Mutable images are overwritten in place — curated banners (banner-*) on
           // regenerate, and published item images ({pubId}_banner) on replace/enhance —
@@ -104,8 +128,8 @@ class UserFileDataRoute implements Routes {
             next();
           });
 
-          res.set('Content-Type', userFile.fileType);
-          // res.set('Cache-Control', 'public, max-age=31557600');
+          // A type from a fixed list, anything else as a download (SEC-30).
+          setStoredFileHeaders(res, userFile.fileType);
           stream.pipe(res);
         } catch (error) {
           console.error('Error unable to get image', error);
@@ -219,6 +243,7 @@ class UserFileDataRoute implements Routes {
             next(e);
           });
 
+          setStoredFileHeaders(res, null);
           res.set('Content-Type', 'application/octet-stream');
           res.set('X-UserFile-Encrypted', userFile.encInfo ? 'true' : 'false');
           // "original" when the bytes are the file itself (no preview asked for, or none stored).
@@ -253,6 +278,7 @@ class UserFileDataRoute implements Routes {
           });
 
           const boundary = `userfile_${uuidv4()}`;
+          setStoredFileHeaders(res, null);
           res.set('Content-Type', `multipart/mixed; boundary=${boundary}`);
 
           // Part 1: JSON metadata
@@ -371,6 +397,7 @@ class UserFileDataRoute implements Routes {
             throw new Error('Invalid chunkCount');
           }
 
+          setStoredFileHeaders(res, null);
           res.set('Content-Type', 'application/octet-stream');
 
           for (let i = 0; i < chunkCount; i++) {
@@ -474,11 +501,25 @@ class UserFileDataRoute implements Routes {
       '/userfile/listFilesByRef',
       authenticateJWT,
       errorHelper(async (req: ApiReq<'/userfile/listFilesByRef'>, res) => {
-        const results = await this.userFileService.listFilesByRef(
-          RequestContext.instance(req),
-          req.body.refType,
-          req.body.refId,
-        );
+        const ctx = RequestContext.instance(req);
+        const {refId, refType} = req.body;
+        // Files are listed only for an item the person may open, by the rule item reads use, so a
+        // friend viewing a network-visible item still gets its list (SEC-5). Apps send only items.
+        const allowed =
+          refType === 'item' && typeof refId === 'string' && (await this.itemService.canUserViewItem(ctx, refId));
+        if (
+          !allowed &&
+          refuseOrRecord('USERFILE_ACCESS_ENFORCEMENT', {
+            req,
+            ctx,
+            route: '/userfile/listFilesByRef',
+            reason: refType === 'item' ? 'item_not_visible' : 'list_ref_type',
+            detail: {feature: String(refType).slice(0, 16)},
+          })
+        ) {
+          throw new Error('Not authorized');
+        }
+        const results = await this.userFileService.listFilesByRef(ctx, refId, refType);
         res.json({
           success: true,
           results: results,

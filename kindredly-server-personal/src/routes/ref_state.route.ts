@@ -65,8 +65,8 @@ class RefStateRoute implements Routes {
       validateUpsert,
       errorHelper(async (req: ApiReq<'/ref_state/user/upsert'>, res) => {
         const ctx = RequestContext.instance(req);
-        const entry = await this.refStateService.upsert(ctx, 'user', req.body as any);
-        res.json({success: true, results: {entry}});
+        const results = await this.refStateService.write(ctx, 'user', req.body as any);
+        res.json({success: true, results});
       }),
     );
 
@@ -102,8 +102,8 @@ class RefStateRoute implements Routes {
       validateUpsert,
       errorHelper(async (req: ApiReq<'/ref_state/account/upsert'>, res) => {
         const ctx = RequestContext.instance(req);
-        const entry = await this.refStateService.upsert(ctx, 'account', req.body as any);
-        res.json({success: true, results: {entry}});
+        const results = await this.refStateService.write(ctx, 'account', req.body as any);
+        res.json({success: true, results});
       }),
     );
 

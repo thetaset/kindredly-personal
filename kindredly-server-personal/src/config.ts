@@ -107,6 +107,15 @@ const API_PATH = API_SERVER_HOSTNAME + '/' + API_VERSION;
 const APPLE_REDIRECT_URI = process.env.APPLE_REDIRECT_URI || API_PATH + '/auth/provider/apple';
 let devMode = environment == 'development';
 
+/** A record-only check's boot mode from its environment variable (SEC-5 step 1). */
+function enforcementSetting(name: string): 'off' | 'log' | 'enforce' {
+  const value = process.env[name] || 'log';
+  if (!['off', 'log', 'enforce'].includes(value)) {
+    throw new Error(`[config] Invalid ${name} value '${value}' — must be off | log | enforce`);
+  }
+  return value as 'off' | 'log' | 'enforce';
+}
+
 const config = {
   env: environment,
   version: {
@@ -248,6 +257,14 @@ const config = {
   // the value `companionSigningSeedBase64()` prints, or every linked computer's guard keeps the old key.
   companionSigningKey: process.env.COMPANION_SIGNING_KEY || '',
   passwordStorageEncryptionKey: process.env.PASSWORD_STORAGE_ENCRYPTION_KEY || '0987654321098765432100',
+  // Read-only storage keys (comma-separated), kept after a change of PASSWORD_STORAGE_ENCRYPTION_KEY
+  // so the stored password copies, recovery keys and integration tokens written with an old key still
+  // open (SEC-2). Writes always use the primary key; `storage_key_cli rewrap` moves the old
+  // values onto it.
+  passwordStorageEncryptionKeysPrevious: (process.env.PASSWORD_STORAGE_ENCRYPTION_KEYS_PREVIOUS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean),
   passwordSalt: process.env.PASSWORD_SALT || 'TESTSALT',
   // Passkey/WebAuthn configuration
   passkeyRpId: process.env.PASSKEY_RP_ID, // Defaults to hostname if not set
@@ -314,6 +331,10 @@ const config = {
   redis: {
     host: process.env.REDIS_HOST || 'localhost',
     port: process.env.REDIS_PORT || 6379,
+    /** ElastiCache's AUTH token (SEC-39); unset, no AUTH. Read through `base/redis_options.ts`. */
+    password: process.env.REDIS_PASSWORD || '',
+    /** Connect over TLS, for ElastiCache with in-transit encryption (SEC-39). */
+    tls: process.env.REDIS_TLS === 'true',
   },
   apple: {
     clientId: process.env.APPLE_CLIENT_ID || 'com.thetaset.auth',
@@ -513,6 +534,76 @@ const config = {
     }
     return value;
   })(),
+  // Revocation reasons enforced while SESSION_ENFORCEMENT is still 'log' (SEC-7 step 3): a comma
+  // list of signout, signout_everywhere, signout_device, password_changed, password_reset. Empty by default, so a
+  // deploy refuses nothing; the founder sets it once the records show no app is wrongly refused.
+  sessionEnforcementReasons: (() => {
+    const known = [
+      'signout',
+      'signout_everywhere',
+      'signout_device',
+      'password_changed',
+      'password_reset',
+      'device_removed',
+    ];
+    const reasons = String(process.env.SESSION_ENFORCEMENT_REASONS || '')
+      .split(',')
+      .map((r) => r.trim())
+      .filter(Boolean);
+    const unknown = reasons.filter((r) => !known.includes(r));
+    if (unknown.length) {
+      throw new Error(
+        `[config] Unknown SESSION_ENFORCEMENT_REASONS: ${unknown.join(', ')} — must be from ${known.join(', ')}`,
+      );
+    }
+    return reasons;
+  })(),
+  // Sign-ins that end (SEC-7 steps 5-6): 'on' gives an adult's sign-in from an app that can renew it
+  // (it sends `tscaps: token-renew`) an end TOKEN_EXPIRY_DAYS after the device was last used, and
+  // refuses one past it; a child's never ends by time. 'off' (default) issues none, and a sign-in
+  // already past its life works again. Fails loud on a typo, as above.
+  tokenExpiry: (() => {
+    const value = process.env.TOKEN_EXPIRY || 'off';
+    if (!['off', 'on'].includes(value)) {
+      throw new Error(`[config] Invalid TOKEN_EXPIRY value '${value}' — must be off | on`);
+    }
+    return value as 'off' | 'on';
+  })(),
+  tokenExpiryDays: (() => {
+    // A month without use (founder, 2026-11-30): signed in while used at least once a month.
+    const days = Number(process.env.TOKEN_EXPIRY_DAYS || 30);
+    if (!Number.isFinite(days) || days < 1) {
+      throw new Error(
+        `[config] Invalid TOKEN_EXPIRY_DAYS value '${process.env.TOKEN_EXPIRY_DAYS}' — must be 1 or more`,
+      );
+    }
+    return days;
+  })(),
+  // A verification code works only where it was issued (SEC-1): 'enforce' (default) refuses a code
+  // of another type, 'log' lets it through and records it. Fails loud on a typo, as above.
+  verificationTypeCheck: (() => {
+    const value = process.env.VERIFICATION_TYPE_CHECK || 'enforce';
+    if (!['log', 'enforce'].includes(value)) {
+      throw new Error(`[config] Invalid VERIFICATION_TYPE_CHECK value '${value}' — must be log | enforce`);
+    }
+    return value as 'log' | 'enforce';
+  })(),
+  // Checks that ship record-only (SEC-5 step 1): 'log' (default) records each request a check would
+  // refuse and lets it through, 'enforce' refuses, 'off' skips the check. This is the boot default;
+  // the admin console's Security page overrides it fleet-wide at runtime
+  // (services/enforcement_switch.ts). Fails loud on a typo, as above.
+  enforcement: {
+    PROXY_TYPE_ENFORCEMENT: enforcementSetting('PROXY_TYPE_ENFORCEMENT'),
+    USERFILE_ACCESS_ENFORCEMENT: enforcementSetting('USERFILE_ACCESS_ENFORCEMENT'),
+    USERFILE_WRITE_ENFORCEMENT: enforcementSetting('USERFILE_WRITE_ENFORCEMENT'),
+    ITEM_PEOPLE_ENFORCEMENT: enforcementSetting('ITEM_PEOPLE_ENFORCEMENT'),
+    PREVIOUS_JWT_SECRET_CHECK: enforcementSetting('PREVIOUS_JWT_SECRET_CHECK'),
+    TEMP_TOKEN_CHECK: enforcementSetting('TEMP_TOKEN_CHECK'),
+    PUBFILE_ACCESS_ENFORCEMENT: enforcementSetting('PUBFILE_ACCESS_ENFORCEMENT'),
+    PROVIDER_SESSION_CHECK: enforcementSetting('PROVIDER_SESSION_CHECK'),
+    PROVIDER_STATUS_SECRET_CHECK: enforcementSetting('PROVIDER_STATUS_SECRET_CHECK'),
+    UNENCRYPTED_WRITE_CHECK: enforcementSetting('UNENCRYPTED_WRITE_CHECK'),
+  },
   // Number of proxy hops to trust for X-Forwarded-For (rate limiting keys on req.ip).
   // Trusting too many hops lets clients spoof their IP and evade limits.
   trustProxyHops: parseInt(process.env.TRUST_PROXY_HOPS || '1', 10),
@@ -613,6 +704,7 @@ if (devMode) {
 export function findMissingProductionSecrets(
   env: Record<string, string | undefined>,
   adminConsoleEnabled: boolean,
+  isPrivateServer = true,
 ): string[] {
   // COOKIE_SECRET intentionally not required: auth is via Bearer header only.
   // The session cookie was inert (SameSite=None without Secure; signed-write
@@ -621,11 +713,17 @@ export function findMissingProductionSecrets(
   if (adminConsoleEnabled) {
     required.push('ADMIN_CONSOLE_PASSWORD');
   }
+  // The cloud takes payments, and without this every Stripe event was accepted unsigned (SEC-25).
+  // Every cloud stage has it (checked 2026-11-29; prerelease and prod2 read production's). A box
+  // takes no payments.
+  if (!isPrivateServer) {
+    required.push('STRIPE_WEBHOOK_SIGNING_SECRET');
+  }
   return required.filter((name) => !env[name]);
 }
 
 if (environment === 'production') {
-  const missing = findMissingProductionSecrets(process.env, config.adminConsoleEnabled);
+  const missing = findMissingProductionSecrets(process.env, config.adminConsoleEnabled, privateServer);
   if (missing.length > 0) {
     const message = `[config] Missing required secret env vars in production: ${missing.join(', ')}`;
     if (process.env.ALLOW_INSECURE_SECRETS === 'true') {

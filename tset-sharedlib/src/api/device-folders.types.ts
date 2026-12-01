@@ -47,6 +47,8 @@ export type DeviceFolderHostView = {
   _id: string;
   name: string;
   uploadsAllowed: boolean;
+  /** When it was shared, as an ISO date (HAT-1399). Absent from a server before 2026-11-28. */
+  createdAt?: string;
   members: Array<{
     userId: string;
     /** Their name in the family, for the folder their uploads land in (`Uploads from <name>/`). */

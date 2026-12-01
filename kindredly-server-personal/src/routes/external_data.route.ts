@@ -15,6 +15,16 @@ import {HttpException} from '@/exceptions/HttpException';
 import {builtInClassifierVersion, bundledClassifierActive} from '@/utils/classifier_version_hash';
 // Type only: services/_internal is withheld from Kindredly Personal, so the class is required lazily.
 import type {ClassifierVersionService} from '@/services/_internal/classifier_version.service';
+import type {ClassifierTextModelService} from '@/services/_internal/classifier_text_model.service';
+
+/**
+ * The proxy's `type` as one string. A repeated `?type=` arrives as an array, which would skip
+ * every per-type check (SEC-3); anything but a non-empty string counts as the default, `image`.
+ */
+export function proxyType(raw: unknown): string {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  return typeof value === 'string' && value ? value : 'image';
+}
 
 class ExternalDataRoute implements Routes {
   public router = Router();
@@ -38,6 +48,14 @@ class ExternalDataRoute implements Routes {
     // personal-optional: guarded, never reached on a self-hosted server
     // eslint-disable-next-line @typescript-eslint/no-var-requires
     return require('../services/_internal/classifier_version.service').ClassifierVersionService.instance;
+  }
+
+  /** Where the apps' text model reports go (HAT-1436), or null on a self-hosted server, which has no admins to read them. */
+  private get classifierTextModels(): ClassifierTextModelService | null {
+    if (config.privateServer) return null;
+    // personal-optional: guarded, never reached on a self-hosted server
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    return require('../services/_internal/classifier_text_model.service').ClassifierTextModelService.instance;
   }
 
   private initializeRoutes() {
@@ -79,12 +97,18 @@ class ExternalDataRoute implements Routes {
     this.router.post(
       '/data/classifier/active',
       authenticateJWT,
-      errorHelper(async (_req: ApiReq<'/data/classifier/active'>, res) => {
+      errorHelper(async (req: ApiReq<'/data/classifier/active'>, res) => {
         // A server with no versions of its own has activated nothing: apps keep the version they ship.
         const state = (await this.classifierVersions?.getActiveState()) ?? {
           active: bundledClassifierActive(),
           activated: false,
         };
+        // Which text model read the app's pages (HAT-1436), once a day. It never fails the check.
+        if (req.body?.textModel !== undefined) {
+          await this.classifierTextModels
+            ?.record(RequestContext.instance(req), req.body.textModel)
+            .catch((e) => console.error('classifier text model report failed', e));
+        }
         res.json({success: true, results: state});
       }),
     );
@@ -231,7 +255,7 @@ class ExternalDataRoute implements Routes {
       errorHelper(async (req, res, next) => {
         const url = req.query.url;
 
-        const type = req.query.type || 'image';
+        const type = proxyType(req.query.type);
 
         await this.externalDataService.fetchAndStreamData(url, res, type);
       }),
@@ -244,7 +268,7 @@ class ExternalDataRoute implements Routes {
       errorHelper(async (req: ApiReq<'/userdata/proxyr'>, res, next) => {
         const url = req.body.url;
 
-        const type = req.body.type || 'image';
+        const type = proxyType(req.body.type);
 
         await this.externalDataService.fetchAndStreamData(url, res, type);
       }),

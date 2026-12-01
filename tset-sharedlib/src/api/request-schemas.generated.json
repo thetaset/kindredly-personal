@@ -1,13 +1,15 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "generatedFrom": "src/api/api-route-map.ts",
-  "routeCount": 1141,
-  "validatedRouteCount": 1141,
+  "routeCount": 1178,
+  "validatedRouteCount": 1178,
   "unrepresentableTypes": {},
   "routes": {
     "/": "#/definitions/InlineRequest_",
     "/standaloneApp/bootstrap": "#/definitions/StandaloneAppBootstrapRequest",
     "/standaloneApp/list": "#/definitions/StandaloneAppListRequest",
+    "/familyGame/turnNotice": "#/definitions/FamilyGameTurnNoticeRequest",
+    "/familyGame/turnSeen": "#/definitions/FamilyGameTurnSeenRequest",
     "/localAtRest/getSettings": "#/definitions/InlineRequest_localAtRest_getSettings",
     "/localAtRest/setSettings": "#/definitions/InlineRequest_localAtRest_setSettings",
     "/localAtRest/lock": "#/definitions/InlineRequest_localAtRest_lock",
@@ -186,6 +188,8 @@
     "/admin/dataRetention/run": "#/definitions/InlineRequest_admin_dataRetention_run",
     "/admin/rateLimit/get": "#/definitions/InlineRequest_admin_rateLimit_get",
     "/admin/rateLimit/set": "#/definitions/InlineRequest_admin_rateLimit_set",
+    "/admin/enforcement/list": "#/definitions/InlineRequest_admin_enforcement_list",
+    "/admin/enforcement/set": "#/definitions/InlineRequest_admin_enforcement_set",
     "/admin/security/summary": "#/definitions/InlineRequest_admin_security_summary",
     "/admin/security/key0Sweep": "#/definitions/InlineRequest_admin_security_key0Sweep",
     "/admin/cache/list": "#/definitions/InlineRequest_admin_cache_list",
@@ -233,6 +237,7 @@
     "/admin/classifier/versions/save": "#/definitions/InlineRequest_admin_classifier_versions_save",
     "/admin/classifier/versions/activate": "#/definitions/InlineRequest_admin_classifier_versions_activate",
     "/admin/classifier/activations/list": "#/definitions/InlineRequest_admin_classifier_activations_list",
+    "/admin/classifier/textModel/summary": "#/definitions/InlineRequest_admin_classifier_textModel_summary",
     "/admin/classifier/scorecards/save": "#/definitions/InlineRequest_admin_classifier_scorecards_save",
     "/admin/classifier/synth/list": "#/definitions/InlineRequest_admin_classifier_synth_list",
     "/admin/classifier/synth/get": "#/definitions/InlineRequest_admin_classifier_synth_get",
@@ -337,6 +342,7 @@
     "/admin/user/info": "#/definitions/InlineRequest_admin_user_info",
     "/admin/user/list": "#/definitions/InlineRequest_admin_user_list",
     "/ai/deleteSession": "#/definitions/InlineRequest_ai_deleteSession",
+    "/ai/setupReview/findings": "#/definitions/InlineRequest_ai_setupReview_findings",
     "/ai/stageFile": "#/definitions/InlineRequest_ai_stageFile",
     "/ai/getCurrentSessionId": "#/definitions/InlineRequest_ai_getCurrentSessionId",
     "/ai/getSessionById": "#/definitions/InlineRequest_ai_getSessionById",
@@ -390,6 +396,7 @@
     "/auth/client/info": "#/definitions/InlineRequest_auth_client_info",
     "/auth/completeEmailVerification": "#/definitions/InlineRequest_auth_completeEmailVerification",
     "/auth/desktopHandoff/create": "#/definitions/InlineRequest_auth_desktopHandoff_create",
+    "/auth/token/renew": "#/definitions/InlineRequest_auth_token_renew",
     "/auth/mintCompanionToken": "#/definitions/InlineRequest_auth_mintCompanionToken",
     "/auth/createUser": "#/definitions/CreateUserRequest",
     "/auth/forceResetPassword": "#/definitions/InlineRequest_auth_forceResetPassword",
@@ -399,6 +406,8 @@
     "/auth/providerLogin/confirmSession": "#/definitions/InlineRequest_auth_providerLogin_confirmSession",
     "/auth/providerLogin/create": "#/definitions/InlineRequest_auth_providerLogin_create",
     "/auth/providerLogin/fail": "#/definitions/InlineRequest_auth_providerLogin_fail",
+    "/auth/providerLogin/describe": "#/definitions/InlineRequest_auth_providerLogin_describe",
+    "/auth/providerLogin/confirmPending": "#/definitions/InlineRequest_auth_providerLogin_confirmPending",
     "/auth/providerLogin/status": "#/definitions/InlineRequest_auth_providerLogin_status",
     "/auth/providerLogin/verify": "#/definitions/InlineRequest_auth_providerLogin_verify",
     "/auth/recoverAccountAccess": "#/definitions/InlineRequest_auth_recoverAccountAccess",
@@ -414,6 +423,10 @@
     "/auth/signinlocal": "#/definitions/Record%3Cstring%2Cany%3E",
     "/auth/localFamilyStatus": "#/definitions/InlineRequest_auth_localFamilyStatus",
     "/auth/eraseLocalFamily": "#/definitions/InlineRequest_auth_eraseLocalFamily",
+    "/auth/deleteDeviceOnlyData": "#/definitions/InlineRequest_auth_deleteDeviceOnlyData",
+    "/auth/resetLocalPin": "#/definitions/InlineRequest_auth_resetLocalPin",
+    "/auth/deviceOnlyFilter/checkAge": "#/definitions/InlineRequest_auth_deviceOnlyFilter_checkAge",
+    "/auth/deviceOnlyAge": "#/definitions/InlineRequest_auth_deviceOnlyAge",
     "/auth/verifyOwnPinpass": "#/definitions/InlineRequest_auth_verifyOwnPinpass",
     "/auth/verifyParentPinpass": "#/definitions/InlineRequest_auth_verifyParentPinpass",
     "/auth/switchNeedsFullPassword": "#/definitions/InlineRequest_auth_switchNeedsFullPassword",
@@ -436,6 +449,7 @@
     "/auth/provider/apple": "#/definitions/InlineRequest_auth_provider_apple",
     "/client/hometab": "#/definitions/InlineRequest_client_hometab",
     "/client/openAppPage": "#/definitions/InlineRequest_client_openAppPage",
+    "/client/holdLiveUpdates": "#/definitions/InlineRequest_client_holdLiveUpdates",
     "/companion/provision": "#/definitions/InlineRequest_companion_provision",
     "/companion/unlink": "#/definitions/InlineRequest_companion_unlink",
     "/companion/status": "#/definitions/InlineRequest_companion_status",
@@ -462,11 +476,30 @@
     "/companion/settings/version": "#/definitions/InlineRequest_companion_settings_version",
     "/companion/devices/requestUpload": "#/definitions/InlineRequest_companion_devices_requestUpload",
     "/companion/settings/events": "#/definitions/InlineRequest_companion_settings_events",
+    "/companion/deviceFolders/share": "#/definitions/DeviceFolderShareRequest",
+    "/companion/deviceFolders/family": "#/definitions/InlineRequest_companion_deviceFolders_family",
+    "/companion/deviceFolders/update": "#/definitions/DeviceFolderUpdateRequest",
+    "/companion/deviceFolders/stop": "#/definitions/InlineRequest_companion_deviceFolders_stop",
+    "/companion/deviceFolders/mine": "#/definitions/InlineRequest_companion_deviceFolders_mine",
+    "/companion/deviceFolders/events": "#/definitions/InlineRequest_companion_deviceFolders_events",
+    "/companion/deviceFolders/answer": "#/definitions/InlineRequest_companion_deviceFolders_answer",
+    "/companion/deviceFolders/keys": "#/definitions/InlineRequest_companion_deviceFolders_keys",
+    "/deviceFolder/list": "#/definitions/InlineRequest_deviceFolder_list",
+    "/deviceFolder/myList": "#/definitions/InlineRequest_deviceFolder_myList",
+    "/deviceFolder/connect": "#/definitions/InlineRequest_deviceFolder_connect",
+    "/deviceFolder/iceServers": "#/definitions/InlineRequest_deviceFolder_iceServers",
+    "/deviceFolder/myIceServers": "#/definitions/InlineRequest_deviceFolder_myIceServers",
+    "/deviceFolder/search": "#/definitions/InlineRequest_deviceFolder_search",
+    "/deviceFolder/thumbs": "#/definitions/InlineRequest_deviceFolder_thumbs",
+    "/deviceFolder/frame": "#/definitions/DeviceFolderSealedFrame",
     "/companion/devices/remove": "#/definitions/InlineRequest_companion_devices_remove",
     "/companion/devices/removeSelf": "#/definitions/InlineRequest_companion_devices_removeSelf",
     "/companion/protection/disable": "#/definitions/InlineRequest_companion_protection_disable",
     "/companion/protection/enable": "#/definitions/InlineRequest_companion_protection_enable",
     "/client/widget/status": "#/definitions/InlineRequest_client_widget_status",
+    "/client/frame/ticket": "#/definitions/InlineRequest_client_frame_ticket",
+    "/client/frame/redeem": "#/definitions/InlineRequest_client_frame_redeem",
+    "/client/frame/tabPage": "#/definitions/InlineRequest_client_frame_tabPage",
     "/collection/listByUser": "#/definitions/CollectionListByUserRequest",
     "/collection/suggest": "#/definitions/InlineRequest_collection_suggest",
     "/collection/suggestConfident": "#/definitions/InlineRequest_collection_suggestConfident",
@@ -722,8 +755,9 @@
     "/item/save": "#/definitions/SaveItemRequest",
     "/post/attachment/saveToLibrary": "#/definitions/SavePostAttachmentToLibraryRequest",
     "/item/localLibrary/summary": "#/definitions/InlineRequest_item_localLibrary_summary",
-    "/item/localLibrary/import": "#/definitions/InlineRequest_item_localLibrary_import",
-    "/item/localLibrary/clear": "#/definitions/InlineRequest_item_localLibrary_clear",
+    "/item/localLibrary/read": "#/definitions/Record%3Cstring%2Cnever%3E",
+    "/item/localLibrary/file": "#/definitions/InlineRequest_item_localLibrary_file",
+    "/item/localLibrary/removeCopied": "#/definitions/InlineRequest_item_localLibrary_removeCopied",
     "/item/banner/localize": "#/definitions/InlineRequest_item_banner_localize",
     "/item/setUserPermission": "#/definitions/InlineRequest_item_setUserPermission",
     "/item/shareWithUsers": "#/definitions/InlineRequest_item_shareWithUsers",
@@ -904,6 +938,7 @@
     "/search/main": "#/definitions/SearchMainRequest",
     "/search/autocomplete": "#/definitions/InlineRequest_search_autocomplete",
     "/search/browser-address-autocomplete": "#/definitions/InlineRequest_search_browser_address_autocomplete",
+    "/search/omnibox": "#/definitions/InlineRequest_search_omnibox",
     "/search/history": "#/definitions/SearchHistoryRequest",
     "/search/embedded": "#/definitions/InlineRequest_search_embedded",
     "/search/status": "#/definitions/InlineRequest_search_status",
@@ -1082,6 +1117,8 @@
     "/userdata/proxy": "#/definitions/InlineRequest_userdata_proxy",
     "/userdata/proxyr": "#/definitions/InlineRequest_userdata_proxyr",
     "/userfile/getById": "#/definitions/InlineRequest_userfile_getById",
+    "/userfile/onDevice": "#/definitions/InlineRequest_userfile_onDevice",
+    "/userfile/keepOnDevice": "#/definitions/InlineRequest_userfile_keepOnDevice",
     "/item/attachment/pieces/start": "#/definitions/ItemAttachmentPiecesStartRequest",
     "/item/attachment/pieces/finish": "#/definitions/ItemAttachmentPiecesFinishRequest",
     "/userfile/pieces/put": "#/definitions/FilePiecesPutRequest",
@@ -1170,6 +1207,43 @@
     },
     "StandaloneAppListRequest": {
       "type": "object"
+    },
+    "FamilyGameTurnNoticeRequest": {
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "gameId": {
+          "type": "string"
+        },
+        "toUserId": {
+          "type": "string"
+        },
+        "started": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "slug",
+        "gameId",
+        "toUserId"
+      ]
+    },
+    "FamilyGameTurnSeenRequest": {
+      "type": "object",
+      "properties": {
+        "slug": {
+          "type": "string"
+        },
+        "gameId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "slug",
+        "gameId"
+      ]
     },
     "InlineRequest_localAtRest_getSettings": {
       "type": "object",
@@ -5780,6 +5854,9 @@
         },
         "onlyIfEncrypted": {
           "type": "boolean"
+        },
+        "onlyIfAbsent": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -8270,6 +8347,33 @@
         "disabled"
       ]
     },
+    "InlineRequest_admin_enforcement_list": {
+      "type": "object"
+    },
+    "InlineRequest_admin_enforcement_set": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "off",
+            "log",
+            "enforce",
+            null
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "mode"
+      ]
+    },
     "InlineRequest_admin_security_summary": {
       "type": "object",
       "properties": {
@@ -9618,6 +9722,14 @@
       "type": "object",
       "properties": {
         "limit": {
+          "type": "number"
+        }
+      }
+    },
+    "InlineRequest_admin_classifier_textModel_summary": {
+      "type": "object",
+      "properties": {
+        "days": {
           "type": "number"
         }
       }
@@ -12152,6 +12264,9 @@
         "sessionId"
       ]
     },
+    "InlineRequest_ai_setupReview_findings": {
+      "type": "object"
+    },
     "InlineRequest_ai_stageFile": {
       "type": "object",
       "properties": {
@@ -12986,6 +13101,9 @@
     "InlineRequest_auth_desktopHandoff_create": {
       "type": "object"
     },
+    "InlineRequest_auth_token_renew": {
+      "type": "object"
+    },
     "InlineRequest_auth_mintCompanionToken": {
       "type": "object",
       "properties": {
@@ -13159,7 +13277,12 @@
       ]
     },
     "InlineRequest_auth_providerLogin_create": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "showsCode": {
+          "type": "boolean"
+        }
+      }
     },
     "InlineRequest_auth_providerLogin_fail": {
       "type": "object",
@@ -13187,10 +13310,42 @@
         "failToken"
       ]
     },
+    "InlineRequest_auth_providerLogin_describe": {
+      "type": "object",
+      "properties": {
+        "sessionToken": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionToken"
+      ]
+    },
+    "InlineRequest_auth_providerLogin_confirmPending": {
+      "type": "object",
+      "properties": {
+        "sessionToken": {
+          "type": "string"
+        },
+        "confirmToken": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionToken",
+        "confirmToken"
+      ]
+    },
     "InlineRequest_auth_providerLogin_status": {
       "type": "object",
       "properties": {
         "sessionToken": {
+          "type": "string"
+        },
+        "pollSecret": {
           "type": "string"
         }
       },
@@ -13215,6 +13370,12 @@
         },
         "strictRegisterIntent": {
           "type": "boolean"
+        },
+        "confirmed": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
         }
       },
       "required": [
@@ -13513,6 +13674,34 @@
       "type": "object"
     },
     "InlineRequest_auth_eraseLocalFamily": {
+      "type": "object"
+    },
+    "InlineRequest_auth_deleteDeviceOnlyData": {
+      "type": "object",
+      "properties": {
+        "pinpass": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pinpass"
+      ]
+    },
+    "InlineRequest_auth_resetLocalPin": {
+      "type": "object",
+      "properties": {
+        "pin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "pin"
+      ]
+    },
+    "InlineRequest_auth_deviceOnlyFilter_checkAge": {
+      "type": "object"
+    },
+    "InlineRequest_auth_deviceOnlyAge": {
       "type": "object"
     },
     "InlineRequest_auth_verifyOwnPinpass": {
@@ -13887,6 +14076,9 @@
         "contentFilteringEnabled": {
           "type": "boolean"
         },
+        "deviceOnlyFilterFloor": {
+          "type": "boolean"
+        },
         "usageLimitsData": {},
         "alwaysAllowed": {
           "$ref": "#/definitions/AllowList"
@@ -14140,6 +14332,9 @@
             "school",
             "notSchool"
           ]
+        },
+        "hoursFrom": {
+          "type": "string"
         }
       },
       "required": [
@@ -14825,6 +15020,21 @@
         }
       }
     },
+    "InlineRequest_client_holdLiveUpdates": {
+      "type": "object",
+      "properties": {
+        "holder": {
+          "type": "string"
+        },
+        "hold": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "holder",
+        "hold"
+      ]
+    },
     "InlineRequest_companion_provision": {
       "type": "object",
       "properties": {
@@ -14950,6 +15160,9 @@
           "type": "number",
           "const": 1
         },
+        "browsers": {
+          "$ref": "#/definitions/DeviceBrowsersLevel"
+        },
         "blockedCategories": {
           "type": "array",
           "items": {
@@ -14980,6 +15193,14 @@
         "blockedCategories",
         "entries",
         "updatedAt"
+      ]
+    },
+    "DeviceBrowsersLevel": {
+      "type": "string",
+      "enum": [
+        "any",
+        "withKindredly",
+        "lockedDown"
       ]
     },
     "Record<string,DeviceAppPolicyEntry>": {
@@ -15250,6 +15471,321 @@
     "InlineRequest_companion_settings_events": {
       "type": "object"
     },
+    "DeviceFolderShareRequest": {
+      "type": "object",
+      "properties": {
+        "approval": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "wholeFamilyRole": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "view",
+            "add",
+            null
+          ]
+        },
+        "uploadsAllowed": {
+          "type": "boolean"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/definitions/DeviceFolderRole"
+              }
+            },
+            "required": [
+              "userId",
+              "role"
+            ]
+          }
+        }
+      },
+      "required": [
+        "approval",
+        "name"
+      ]
+    },
+    "DeviceFolderRole": {
+      "type": "string",
+      "enum": [
+        "manage",
+        "add",
+        "view"
+      ]
+    },
+    "InlineRequest_companion_deviceFolders_family": {
+      "type": "object",
+      "properties": {
+        "approval": {
+          "type": "string"
+        },
+        "folderId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval"
+      ]
+    },
+    "DeviceFolderUpdateRequest": {
+      "type": "object",
+      "properties": {
+        "approval": {
+          "type": "string"
+        },
+        "folderId": {
+          "type": "string"
+        },
+        "wholeFamilyRole": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "view",
+            "add",
+            null
+          ]
+        },
+        "uploadsAllowed": {
+          "type": "boolean"
+        },
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "role": {
+                "$ref": "#/definitions/DeviceFolderRole"
+              }
+            },
+            "required": [
+              "userId",
+              "role"
+            ]
+          }
+        }
+      },
+      "required": [
+        "approval",
+        "folderId"
+      ]
+    },
+    "InlineRequest_companion_deviceFolders_stop": {
+      "type": "object",
+      "properties": {
+        "folderId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "folderId"
+      ]
+    },
+    "InlineRequest_companion_deviceFolders_mine": {
+      "type": "object"
+    },
+    "InlineRequest_companion_deviceFolders_events": {
+      "type": "object"
+    },
+    "DeviceFolderSealedFrame": {
+      "type": "object",
+      "properties": {
+        "folderId": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        },
+        "iv": {
+          "type": "string"
+        },
+        "ct": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "folderId",
+        "userId",
+        "iv",
+        "ct"
+      ]
+    },
+    "InlineRequest_companion_deviceFolders_answer": {
+      "type": "object",
+      "properties": {
+        "frameId": {
+          "type": "string"
+        },
+        "replyTo": {
+          "type": "string"
+        },
+        "frame": {
+          "$ref": "#/definitions/DeviceFolderSealedFrame"
+        },
+        "refused": {
+          "type": "boolean",
+          "const": true
+        }
+      },
+      "required": [
+        "frameId",
+        "replyTo"
+      ]
+    },
+    "InlineRequest_companion_deviceFolders_keys": {
+      "type": "object",
+      "properties": {
+        "folderId": {
+          "type": "string"
+        },
+        "keys": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "wrappedKey": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "userId",
+              "wrappedKey"
+            ]
+          }
+        }
+      },
+      "required": [
+        "folderId",
+        "keys"
+      ]
+    },
+    "InlineRequest_deviceFolder_list": {
+      "type": "object"
+    },
+    "InlineRequest_deviceFolder_myList": {
+      "type": "object"
+    },
+    "InlineRequest_deviceFolder_connect": {
+      "type": "object",
+      "properties": {
+        "folderId": {
+          "type": "string"
+        },
+        "offer": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "offer"
+            },
+            "sdp": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "sdp"
+          ]
+        }
+      },
+      "required": [
+        "folderId",
+        "offer"
+      ]
+    },
+    "InlineRequest_deviceFolder_iceServers": {
+      "type": "object",
+      "properties": {
+        "folderId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "folderId"
+      ]
+    },
+    "InlineRequest_deviceFolder_myIceServers": {
+      "type": "object",
+      "properties": {
+        "folderId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "folderId"
+      ]
+    },
+    "DeviceFolderSort": {
+      "type": "string",
+      "enum": [
+        "name",
+        "newest",
+        "oldest",
+        "largest",
+        "type"
+      ]
+    },
+    "InlineRequest_deviceFolder_search": {
+      "type": "object",
+      "properties": {
+        "folderId": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "offset": {
+          "type": "number"
+        },
+        "dir": {
+          "type": "string"
+        },
+        "sort": {
+          "$ref": "#/definitions/DeviceFolderSort"
+        }
+      },
+      "required": [
+        "folderId"
+      ]
+    },
+    "InlineRequest_deviceFolder_thumbs": {
+      "type": "object",
+      "properties": {
+        "folderId": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "folderId",
+        "paths"
+      ]
+    },
     "InlineRequest_companion_devices_remove": {
       "type": "object",
       "properties": {
@@ -15283,6 +15819,46 @@
       "type": "object"
     },
     "InlineRequest_client_widget_status": {
+      "type": "object"
+    },
+    "InlineRequest_client_frame_ticket": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "pageNotes",
+            "pageChange",
+            "widget"
+          ]
+        }
+      },
+      "required": [
+        "ticket",
+        "purpose"
+      ]
+    },
+    "InlineRequest_client_frame_redeem": {
+      "type": "object",
+      "properties": {
+        "ticket": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "purpose": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "InlineRequest_client_frame_tabPage": {
       "type": "object"
     },
     "CollectionListByUserRequest": {
@@ -16668,8 +17244,39 @@
         }
       }
     },
+    "ClassifierTextModelReport": {
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expectedModel": {
+          "type": "string"
+        },
+        "pages": {
+          "type": "number"
+        },
+        "pagesWithoutModel": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "model",
+        "expectedModel",
+        "pages",
+        "pagesWithoutModel"
+      ]
+    },
     "InlineRequest_data_classifier_active": {
-      "type": "object"
+      "type": "object",
+      "properties": {
+        "textModel": {
+          "$ref": "#/definitions/ClassifierTextModelReport"
+        }
+      }
     },
     "InlineRequest_data_classifier_get": {
       "type": "object",
@@ -19381,32 +19988,30 @@
         }
       }
     },
-    "InlineRequest_item_localLibrary_import": {
+    "InlineRequest_item_localLibrary_file": {
       "type": "object",
       "properties": {
-        "includeRestricted": {
-          "type": "boolean"
-        },
-        "visibility": {
-          "type": "string",
-          "enum": [
-            "shared",
-            "network",
-            "private"
-          ]
-        },
-        "skipExactUrlDuplicates": {
-          "type": "boolean"
+        "fileId": {
+          "type": "string"
         }
-      }
+      },
+      "required": [
+        "fileId"
+      ]
     },
-    "InlineRequest_item_localLibrary_clear": {
+    "InlineRequest_item_localLibrary_removeCopied": {
       "type": "object",
       "properties": {
-        "includeRestricted": {
-          "type": "boolean"
+        "itemIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
-      }
+      },
+      "required": [
+        "itemIds"
+      ]
     },
     "InlineRequest_item_banner_localize": {
       "type": "object",
@@ -22237,6 +22842,20 @@
         "query"
       ]
     },
+    "InlineRequest_search_omnibox": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
     "SearchHistoryRequest": {
       "type": "object",
       "properties": {
@@ -23364,6 +23983,14 @@
         "accountIsAdmin": {
           "type": "boolean"
         },
+        "browserLockdown": {
+          "type": "string",
+          "enum": [
+            "on",
+            "partial",
+            "off"
+          ]
+        },
         "timeZoneMismatch": {
           "type": "boolean"
         },
@@ -24388,6 +25015,9 @@
         "contentFilteringEnabled": {
           "type": "boolean"
         },
+        "deviceOnlyFilterFloor": {
+          "type": "boolean"
+        },
         "usageLimitsData": {},
         "alwaysAllowed": {
           "$ref": "#/definitions/AllowList"
@@ -25200,6 +25830,28 @@
           "type": "string"
         },
         "previewId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fileId"
+      ]
+    },
+    "InlineRequest_userfile_onDevice": {
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fileId"
+      ]
+    },
+    "InlineRequest_userfile_keepOnDevice": {
+      "type": "object",
+      "properties": {
+        "fileId": {
           "type": "string"
         }
       },

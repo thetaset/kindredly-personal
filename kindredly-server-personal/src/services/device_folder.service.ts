@@ -467,6 +467,7 @@ export default class DeviceFolderService {
         _id: folder._id,
         name: folder.name,
         uploadsAllowed: folder.uploadsAllowed,
+        createdAt: new Date(folder.createdAt).toISOString(),
         members,
       };
     });

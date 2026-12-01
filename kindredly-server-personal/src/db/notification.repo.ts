@@ -29,6 +29,23 @@ export class NotificationRepo extends BaseRepo<Notification> {
     return Number((row as any)?.n || 0);
   }
 
+  /** Ids of one person's unread notices of `type` about one thing (`data.refInfo.resourceId`). */
+  async listUnreadAbout(targetKey: string, type: string, resourceId: string): Promise<string[]> {
+    const rows = await this.query()
+      .where({targetKey, type})
+      .whereNull('readAt')
+      .whereRaw(`data->'refInfo'->>'resourceId' = ?`, [resourceId])
+      .select('_id');
+    return rows.map((row: any) => row._id);
+  }
+
+  async markReadIds(ids: string[], readAt: Date) {
+    if (ids.length === 0) return 0;
+    return await this.query()
+      .whereIn('_id', ids)
+      .update({readAt} as any);
+  }
+
   async create(input: Notification) {
     return (await this.query().insert(input).onConflict('_id').merge().returning('*')) as any;
   }

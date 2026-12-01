@@ -17,12 +17,8 @@
  *   cd tset-client && npm run test -- src/bg/services/activitylog/__tests__/decisionFixtures.browser.test.ts
  */
 import * as fs from 'fs';
-import * as path from 'path';
 import { compileDeviceSettings, dateKeyInTimeZone } from '../src/deviceguard/compileDeviceSettings';
-
-const FIXTURE_DIR = path.resolve(__dirname, '../src/deviceguard/fixtures');
-const SOURCE_DIR = path.join(FIXTURE_DIR, 'decisions');
-const COMPILED_PATH = path.join(FIXTURE_DIR, 'decision-fixtures.compiled.json');
+import { COMPILED_PATH, compileZone, decideAtMs, loadSources, settingsForPlatform } from './decisionFixtureSources';
 
 /** The behaviours DCP-6 names. Each needs at least one case, matched by id. */
 const NAMED_BEHAVIOURS = [
@@ -122,14 +118,6 @@ const DEVICE_REASONS = new Set([
   'checkin-self',
 ]);
 
-function loadSources(): any[] {
-  return fs
-    .readdirSync(SOURCE_DIR)
-    .filter((f) => f.endsWith('.json'))
-    .sort()
-    .map((f) => JSON.parse(fs.readFileSync(path.join(SOURCE_DIR, f), 'utf8')));
-}
-
 /**
  * Each case compiled once per device platform, with that platform stamped on the installed apps, as a
  * device's own inventory would report it. Guard reads `android`, the desktop Companion reads `macos`.
@@ -139,59 +127,6 @@ function loadSources(): any[] {
  * The cases test decisions, not which real apps exist on which platform.
  */
 const PLATFORMS = ['android', 'macos'] as const;
-
-/**
- * The Apps page keys a per-app policy entry by `policyKeyFor(app)`: the bare id on Android,
- * `macos:<id>` on a Mac. Sources use the Android key; this gives the Mac compile the key its Apps page
- * would have written.
- */
-function settingsForPlatform(settings: any, platform: (typeof PLATFORMS)[number]) {
-  // Always allowed app ids are stored `<platform>:<id>`; sources write the bare id, and each platform
-  // gets its own prefix, which its evaluator strips (HAT-152).
-  if (Array.isArray(settings.alwaysAllowAppIds)) {
-    settings = {
-      ...settings,
-      alwaysAllowAppIds: settings.alwaysAllowAppIds.map((id: string) => (id.includes(':') ? id : `${platform}:${id}`)),
-    };
-  }
-  // A guardian's grants name apps the same way (HAT-178).
-  if (Array.isArray(settings.appGrants)) {
-    settings = {
-      ...settings,
-      appGrants: settings.appGrants.map((g: {appId: string; until: number}) => ({
-        ...g,
-        appId: g.appId.includes(':') ? g.appId : `${platform}:${g.appId}`,
-      })),
-    };
-  }
-  if (platform === 'android' || !settings.appPolicy) return settings;
-  const entries: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(settings.appPolicy.entries || {})) {
-    entries[key.includes(':') ? key : `${platform}:${key}`] = entry;
-  }
-  // Apps marked seen are keyed by app id (NAP-6): the Android one in a source, this platform's here.
-  const seenApps = settings.appPolicy.seenApps
-    ? Object.fromEntries(Object.entries(settings.appPolicy.seenApps).map(([id, at]) => [id.replace(/^android:/, `${platform}:`), at]))
-    : undefined;
-  return { ...settings, appPolicy: { ...settings.appPolicy, entries, ...(seenApps ? { seenApps } : {}) } };
-}
-
-/**
- * The zone a case compiles in: the family's, or the device's own when the family has none, as Guard
- * falls back to the phone's zone (`GuardRuleCompile.zoneFor`) and the browser to the device clock.
- */
-function compileZone(c: any): string {
-  return c.clock.familyTimeZone ?? c.clock.deviceTimeZone;
-}
-
-/**
- * When the device decides. A case compiles at `clock.nowMs`; one with `clock.decideAtMs` decides then,
- * on the ruleset compiled earlier, as a device with no settings of its own to recompile from does
- * (EA-15). Guard's native compile still compiles at `clock.nowMs`.
- */
-function decideAtMs(c: any): number {
-  return typeof c.clock.decideAtMs === 'number' ? c.clock.decideAtMs : c.clock.nowMs;
-}
 
 function compileAll(sources: any[]) {
   return {

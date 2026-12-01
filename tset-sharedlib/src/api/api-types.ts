@@ -960,6 +960,36 @@ export interface StandaloneAppListResponse {
   apps: StandaloneAppCatalogEntry[];
 }
 
+/** Tell a family member it is their move in a family game (HAT-1384). */
+export interface FamilyGameTurnNoticeRequest {
+  /** The game's standalone app slug. Only slugs the server lists as family games may send one. */
+  slug: string;
+  /** Which game, as the app names it. The person keeps one unread notice per game. */
+  gameId: string;
+  /** The family member whose move it is. */
+  toUserId: string;
+  /** The game was just started, and its first move is theirs: the notice says so instead of "played". */
+  started?: boolean;
+}
+
+export interface FamilyGameTurnNoticeResponse {
+  /**
+   * `push`: in the bell and on their phone. `bell`: in the bell only, because it is their bedtime or
+   * Family Downtime, or they turned the push off. `none`: not sent (to yourself, or over the day's cap).
+   */
+  sent: 'push' | 'bell' | 'none';
+}
+
+/** The person opened the game: their unread notices for it are read, and taken off their phone. */
+export interface FamilyGameTurnSeenRequest {
+  slug: string;
+  gameId: string;
+}
+
+export interface FamilyGameTurnSeenResponse {
+  cleared: number;
+}
+
 export type ItemImageApproval = {
   approved: boolean;
   updatedAt?: number;
@@ -4108,6 +4138,12 @@ export type RefStateUpsertRequest = {
    * rewrite can never overwrite a newer readable save. Honoured for `device-guard` `appPolicy`.
    */
   onlyIfEncrypted?: boolean;
+  /**
+   * Write only if no row has this key yet; otherwise change nothing and return the stored row with
+   * `created: false`. One family game move per key (`familyGames/gameStore.ts`): when two devices
+   * send the same move number, the first one stored is the move.
+   */
+  onlyIfAbsent?: boolean;
 };
 
 export type SiteStyleListRequest = {
@@ -4341,7 +4377,11 @@ export type SiteStyleForUrlResponse = {
   entries: SiteStyleEntryV1[];
 };
 
-export type RefStateUpsertResponse = { entry: RefStateEntry };
+export type RefStateUpsertResponse = {
+  entry: RefStateEntry;
+  /** Only with `onlyIfAbsent`: false when a row already had the key, and `entry` is that row. */
+  created?: boolean;
+};
 
 export type RefStateListRequest = {
   refType: RefStateRefType;
@@ -4758,6 +4798,12 @@ export interface FriendListResponse {
     profileImage?: any;
     createdAt?: string;
   }>;
+
+  /**
+   * Requests sent to this person's email address that wait until they verify it (SEC-17), when
+   * there are any. Requests sent to an email show and can be accepted only for a verified address.
+   */
+  waitingForVerifiedEmail?: number;
 }
 
 
@@ -6640,6 +6686,16 @@ export type ProjectChangePartResponse = ProjectFillPartResponse
 
 /** The version apps should use. `hash` is the sha256 hex of `JSON.stringify(version)`. */
 export type ClassifierActiveVersion = { id: string; hash: string; schema: number; textModel: string }
+
+/**
+ * HAT-1436: which text model read an app's pages since it started, sent with the first version
+ * check of each day. `model` is the name of the model that read the last page (null when none
+ * did); `pagesWithoutModel` counts the pages read by another model, a fallback, or none.
+ */
+export type ClassifierTextModelReport = { model: string | null; expectedModel: string; pages: number; pagesWithoutModel: number }
+
+/** HAT-1436: the apps that reported over the last `days` days, and how many read pages without the text model. */
+export type ClassifierTextModelSummary = { days: number; apps: number; appsWithoutModel: number; byModel: Array<{ model: string; apps: number }> }
 
 /** One version as the admin list shows it. The bundled 'v1' is in the list with `bundled: true`. */
 export type ClassifierVersionSummary = {

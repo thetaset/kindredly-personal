@@ -1,0 +1,1 @@
+import{dF as r,aK as e}from"./appHandoffGuestDy_V62D1.js";import{unpinSearch as n}from"./pinnedSearches.storeBO4vgtr1.js";async function d(a){if(a.type==="savedSearch"){await n(r(a._id));return}await e(a._id,!1)}export{d as r};

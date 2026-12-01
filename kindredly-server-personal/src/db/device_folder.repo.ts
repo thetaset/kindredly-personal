@@ -126,4 +126,12 @@ export class DeviceFolderRepo {
       .update({stoppedAt: this.knex.fn.now()});
     return updated === 1;
   }
+
+  /** Stops every folder a computer serves in one family, when that computer is removed. Returns how many. */
+  async stopAllByHost(hostDeviceId: string, accountId: string): Promise<number> {
+    return await this.knex('device_folder')
+      .where({hostDeviceId, accountId})
+      .whereNull('stoppedAt')
+      .update({stoppedAt: this.knex.fn.now()});
+  }
 }

@@ -7,6 +7,7 @@ import User from 'tset-sharedlib/schemas/public/User';
 import {buildAccountPlanUpdate, getDetailsByAccountType} from '@/defaults/products_and_plans';
 import {CreateUserDto} from '@dtos/users.dto';
 import {HttpException} from '@exceptions/HttpException';
+import type {DataStoredInToken} from '@/interfaces/auth.interface';
 import {TokenData, type RemoveRecoveryKeyFromServerRequest} from 'tset-sharedlib/api/api-types';
 import {isEmpty} from '@/utils/crypto_util';
 import {checkPinpass, pinWaitMessage} from '@/utils/pin_attempts';
@@ -41,7 +42,14 @@ import {generateUsernameAndDisplayedName} from '@/utils/user.utils';
 import {UserAuthInfo} from '@/utils/auth_utils';
 
 import {decryptPassword, encryptPassword} from '@/utils/crypto_util';
-import {_createCompanionToken, _createTempToken, _createToken} from '@/utils/auth_utils';
+import {
+  _createCompanionToken,
+  _createTempToken,
+  _createToken,
+  canRenewSignIn,
+  isChildSignIn,
+  isTemporaryToken,
+} from '@/utils/auth_utils';
 import {UserOptions} from '@/typing/usertypes';
 import {logger} from '@/utils/logger';
 import AuthValidatorService from './_interfaces/auth_validator.service';
@@ -192,21 +200,24 @@ class AuthService {
    * Sign-up looks for a family invite sent to the email being registered, so someone who signs
    * up without the invite link still finds the family that invited them (HAT-537).
    *
-   * Google and Apple have checked the email, so they get the invite itself. An email sign-up has
-   * not: anyone can type any address, and the invite code is what proves the address is theirs.
-   * So it learns only that an invite exists, and the invite is emailed to that address again.
+   * A Google or Apple email the provider verified gets the invite itself. Any other has not been
+   * shown to be theirs: anyone can type any address, and a provider may hold an unverified one
+   * (SEC-26). So it learns only that an invite exists, and the invite is emailed to that address again.
    */
   // ROUTE-METHOD
   async findFamilyInviteForSignup(
     userData: CreateUserDto,
   ): Promise<{invited: boolean; code?: string; inviterName?: string; inviterEmail?: string; emailed?: boolean}> {
-    const emailIsChecked = userData.loginType == LoginType.google || userData.loginType == LoginType.apple;
+    const viaProvider = userData.loginType == LoginType.google || userData.loginType == LoginType.apple;
     let email = userData.email;
-    if (emailIsChecked) {
+    let emailIsChecked = false;
+    if (viaProvider) {
       // Fills in the provider's own email; throws on a credential that does not verify.
       const checked = {...userData} as CreateUserDto;
       await this.authValidatorService.validateUserCredentialsForRegistration(checked);
       email = checked.email;
+      emailIsChecked = checked.emailVerified === true;
+      if (!emailIsChecked) logger.info('[signup] provider email is not verified; the invite is emailed instead');
     }
     if (!email) {
       return {invited: false};
@@ -313,7 +324,7 @@ class AuthService {
     userData.loginType = userData.loginType || LoginType.internal;
 
     // Verify and find user for each login type
-    const {user, verified} = await this.authValidatorService.validateUserCredentials(userData);
+    const {user, verified} = await this.authValidatorService.validateUserCredentials(userData, req);
 
     // Failed logins were previously thrown away entirely — no counter, no record, nothing
     // to distinguish one forgetful parent from a credential-stuffing run. The reason is
@@ -512,7 +523,9 @@ class AuthService {
       updatedAt: nowSt,
       createdAt: nowSt,
       canPublishPublicly: false,
-      verified: assignedLoginType != LoginType.internal ? true : false,
+      // Only an email Google or Apple verified (SEC-26). `/auth/createUser` can name a provider
+      // with no provider check, so the sign-in type alone proves nothing.
+      verified: assignedLoginType != LoginType.internal && userData?.emailVerified === true,
       plugins: plugins,
       deleted: false,
       disabled: false,
@@ -546,13 +559,14 @@ class AuthService {
       }
     }
 
-    if (newUser.loginType == LoginType.internal && !!newUser.email) {
+    // Every unverified address gets the link, a Google or Apple one included (SEC-26).
+    if (!newUser.verified && !!newUser.email) {
       await this.userService.sendEmailVerification(ctx, newUser._id);
     }
 
     await this.notificationsService.sendUserJoinNotification(ctx, newUser, users);
 
-    await this.friendService.checkFriendRequestsForNewAccount(ctx, userId, ctx.accountId, email);
+    await this.friendService.checkFriendRequestsForNewAccount(ctx, userId, ctx.accountId, email, !!newUser.verified);
 
     return newUser;
   }
@@ -623,6 +637,11 @@ class AuthService {
       password: await secretForStorage(userId, 'password', rawPassword),
       passwordCopy: encryptPassword(effectiveCopy),
     });
+
+    // A guardian setting or changing a child's password leaves the child's devices signed in
+    // (SEC-7, founder 2026-11-30): each would otherwise need a parent to sign in on it. Sign out
+    // everywhere, on the child's Signed-in sessions page, ends them on purpose.
+    if (ctx.authUserId !== userId && isChildSignIn(await ctx.getUserById(userId))) return;
 
     // Kill outstanding tokens for this user. When changing your own password,
     // the session making the change stays signed in.
@@ -900,7 +919,10 @@ class AuthService {
 
   // ROUTE-METHOD
   async recoverPassword(verificationCode: string) {
-    const verification = await this.verificationService._getVerificationById(verificationCode);
+    const verification = await this.verificationService._getVerificationById(
+      verificationCode,
+      VerificationType.passwordReset,
+    );
 
     if (verification) {
       const data = verification?.data as any;
@@ -925,7 +947,10 @@ class AuthService {
 
   // ROUTE-METHOD
   async resetPassword(verificationCode: string, newPassword: string) {
-    const verification = await this.verificationService._getVerificationById(verificationCode);
+    const verification = await this.verificationService._getVerificationById(
+      verificationCode,
+      VerificationType.passwordReset,
+    );
 
     if (verification) {
       const data = verification?.data as any;
@@ -952,7 +977,10 @@ class AuthService {
 
   // ROUTE-METHOD
   async recoverAccountAccess(verificationCode: string, clientInfoData: ClientInfoView, req: Request) {
-    const verification = await this.verificationService._getVerificationById(verificationCode);
+    const verification = await this.verificationService._getVerificationById(
+      verificationCode,
+      VerificationType.accountRecovery,
+    );
 
     if (!verification) {
       throw Error('Invalid verification code');
@@ -1005,7 +1033,7 @@ class AuthService {
 
     await this.clientInfoService._loginUpdate(targetUser, clientInfoData, ctx.request);
 
-    const tokenData = _createToken(targetUser);
+    const tokenData = _createToken(targetUser, {renewable: canRenewSignIn(ctx.request)});
 
     let passwordForClient = null;
     if (targetUser.passwordCopy != null) {
@@ -1037,10 +1065,14 @@ class AuthService {
     recoveryKeyForClient: string;
   }> {
     const user = await this.userService.getUserById(targetUserId);
+    // The password sign-in's refusal: a token made before the account was locked or deleted is not
+    // exchanged for a new one and the stored copies (SEC-16).
+    if (!user || user.deleted) throw new HttpException(409, USER_NOT_FOUND_MESSAGE);
+    if (user.disabled) throw new HttpException(409, 'User account is locked');
 
     await this.clientInfoService._loginUpdate(user, clientInfoData, request);
 
-    const tokenData = _createToken(user);
+    const tokenData = _createToken(user, {renewable: canRenewSignIn(request)});
 
     let passwordForClient = null;
     if (user.passwordCopy != null) {
@@ -1089,13 +1121,38 @@ class AuthService {
         throw Error(pinpassCheck.waitSec > 0 ? pinWaitMessage(pinpassCheck.waitSec) : 'incorrect password or PIN');
       }
     }
-    const tokenData = _createTempToken(targetUser);
+    const tokenData = _createTempToken(targetUser, 'override');
     return {overrideUserId: targetUser._id, tokenData};
+  }
+
+  /**
+   * A new sign-in for the same session, for an app that renews its sign-in before it ends (SEC-7
+   * step 5). Refused for a temporary token, a Companion's device token and a sign-in with no
+   * session, and for an ended session in every enforcement mode: renewing must never outlive a
+   * sign-out.
+   */
+  public async renewSignIn(ctx: RequestContext, req: Request): Promise<{tokenData: TokenData}> {
+    const authInfo = (req as any).authInfo as DataStoredInToken | undefined;
+    if (!authInfo?.sessionId || authInfo.scope || isTemporaryToken(authInfo)) {
+      throw new HttpException(403, 'This sign-in cannot be renewed');
+    }
+    const session = await SessionService.instance.checkSession(authInfo.sessionId, authInfo.userId, {
+      accountId: authInfo.accountId,
+      adopt: false,
+      issuedAtSec: typeof (authInfo as any).iat === 'number' ? (authInfo as any).iat : undefined,
+    });
+    if (!session.ok) throw new HttpException(401, 'AuthSessionRevoked');
+    // The person this sign-in is for, as they are now: someone who turned 18 or was made an admin
+    // since gets a sign-in that ends. Never the parent a `tempAuthToken` in the body acts as, which
+    // `getCurrentUser` would return, and whose sign-in this device would then hold.
+    const user = await ctx.getUserById(authInfo.userId);
+    if (!user || user.deleted || user.disabled) throw new HttpException(401, 'AuthSessionRevoked');
+    return {tokenData: _createToken(user, {renewable: canRenewSignIn(req), sessionId: authInfo.sessionId})};
   }
 
   public async createDesktopHandoffToken(ctx: RequestContext): Promise<{tokenData: TokenData}> {
     const currentUser = await ctx.getCurrentUser();
-    const tokenData = _createTempToken(currentUser);
+    const tokenData = _createTempToken(currentUser, 'handoff');
     return {tokenData};
   }
 
@@ -1168,6 +1225,15 @@ class AuthService {
     return await SessionService.instance.revokeAllForUser(targetUserId, 'signout_everywhere', exceptSessionId);
   }
 
+  /**
+   * Ends a child's sign-ins on one device, from the child's Signed-in sessions page (SEC-7 step 8,
+   * R10). The device keeps the child and every rule until a parent signs in on it again.
+   */
+  public async signoutDevice(ctx: RequestContext, targetUserId: string, clientId: string) {
+    await ctx.verifyAdminOverUser(targetUserId);
+    return await SessionService.instance.revokeForClient(targetUserId, clientId, 'signout_device');
+  }
+
   private async _getSuccessfulUserAuthInfo(
     user: User,
     clientInfoData: Record<string, any>,
@@ -1175,7 +1241,7 @@ class AuthService {
   ): Promise<UserAuthInfo> {
     await this.clientInfoService._loginUpdate(user, clientInfoData, req);
 
-    const tokenData = _createToken(user);
+    const tokenData = _createToken(user, {renewable: canRenewSignIn(req)});
 
     let passwordForClient = null;
     if (user.passwordCopy != null) {

@@ -1,0 +1,1 @@
+function r(s,a){const n=Array.isArray(s==null?void 0:s.timeLimits)?s.timeLimits:[];return n.find(i=>Array.isArray(i==null?void 0:i.daysOfWeek)&&i.daysOfWeek.includes(a))||n.find(i=>!Array.isArray(i==null?void 0:i.daysOfWeek)||i.daysOfWeek.length===0)||null}function y(s){return Array.isArray(s==null?void 0:s.hoursFor)&&s.hoursFor.length>0}export{r as e,y as i};

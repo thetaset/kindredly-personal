@@ -6,6 +6,7 @@ import {assertEncInfoUpdateIsSafe, assertEncryptedUpdateHasEncInfo} from '@/util
 import {notifyDeviceSettingsChanged} from '@/services/device_settings.service';
 import {USAGE_REF_ID, USAGE_REPORT_STATE} from 'tset-sharedlib/types/device-guard.types';
 import {HELPER_FAMILY_CHAT_STATE_KEY} from 'tset-sharedlib/helper-ai';
+import {UserRepo} from '@/db/user.repo';
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
@@ -36,6 +37,38 @@ export function buildRefStateId(parts: {
   return [parts.ownerType, parts.ownerId, parts.refType, parts.refId, parts.stateKey, parts.stateSubKey].join(d);
 }
 
+/**
+ * Whether a row is an app's family-shared data, which every member's open app should re-read when it
+ * changes: a Kindredly app's own (`app_global`, e.g. a family game), a Kindredly App added from
+ * published content (`app`), or one made in App Builder (`item`, keyed `app:<namespace>` by the
+ * sandbox host). Account scope only; a person's own rows reach nobody else.
+ */
+async function listAccountMemberIds(accountId: string): Promise<string[]> {
+  const rows = (await new UserRepo().listByAccountId(accountId).select('_id')) as Array<{_id: string}>;
+  return rows.map((row) => row._id);
+}
+
+export function isFamilyAppData(ownerType: string, refType: string, stateKey: string): boolean {
+  if (ownerType !== 'account') return false;
+  if (refType === 'app_global' || refType === 'app') return true;
+  return refType === 'item' && stateKey.startsWith('app:');
+}
+
+type RefStateWriteInput = {
+  refType: string;
+  refId: string;
+  stateKey: string;
+  stateSubKey?: string | null;
+  data?: any;
+  ownerId?: string;
+  encrypted?: boolean;
+  encInfo?: any;
+  /** See `RefStateUpsertRequest.onlyIfEncrypted`. Honoured for `device-guard` `appPolicy`. */
+  onlyIfEncrypted?: boolean;
+  /** See `RefStateUpsertRequest.onlyIfAbsent`. */
+  onlyIfAbsent?: boolean;
+};
+
 export class RefStateService {
   private sseManager = SSEManager.getInstance();
 
@@ -43,7 +76,29 @@ export class RefStateService {
     private repo = new RefStateRepo(),
     private permissionService = new PermissionService(),
     private notifyDeviceSettings: (userIds: string[]) => void = notifyDeviceSettingsChanged,
+    private listMemberIds: (accountId: string) => Promise<string[]> = listAccountMemberIds,
   ) {}
+
+  /**
+   * Tell every member's open devices that an app's family data changed (HAT-1384), so a move made on
+   * one computer shows on the others without a reload. Content-free beyond the row's key, which is
+   * stored in the clear already: the data itself stays encrypted and each app reads it back. Never
+   * awaited, and never allowed to fail the write.
+   */
+  private notifyFamilyAppData(
+    accountId: string,
+    key: {refType: string; refId: string; stateKey: string; stateSubKey: string},
+  ): void {
+    // Only the key, whatever object the caller passed: never the row's data or encInfo.
+    const nudge = {refType: key.refType, refId: key.refId, stateKey: key.stateKey, stateSubKey: key.stateSubKey};
+    void (async () => {
+      for (const memberId of await this.listMemberIds(accountId)) {
+        this.sseManager.broadcastToUser(memberId, 'appSharedStateChanged', nudge).catch((e) => {
+          console.warn('[ref_state] appSharedStateChanged nudge failed', e?.message || e);
+        });
+      }
+    })().catch((e) => console.warn('[ref_state] could not list members to nudge', e?.message || e));
+  }
 
   private async resolveOwnerForWrite(
     ctx: RequestContext,
@@ -187,6 +242,32 @@ export class RefStateService {
      * only, for the same reason as `ai-hidden-words`; `resolveOwner` pins the row to the caller, or
      * to a child the calling guardian manages. End-to-end encrypted like every user ref_state row.
      */
+    /**
+     * The friends' keys a person's devices have delivered to, and the friend requests they sent
+     * (SEC-15): one row their devices share, sealed by the app with that person's own secret key,
+     * so the server can drop it but not add or change a key in it. User-scoped only; `resolveOwner`
+     * pins the row to the caller, or to a child the calling guardian manages.
+     */
+    /**
+     * A person's 3.1.6 projects list (AIM-13): each project's tag, name and note, end-to-end
+     * encrypted. Never allowlisted until 2026-11-29, so 3.1.6 apps' saves were refused and the
+     * move to Project collections (`projectTagMove.ts`, HAT-1064) failed its read on every start
+     * and never finished. User-scoped only, like the person's other lists.
+     */
+    if (refType === 'projects') {
+      if (ownerType === 'account') {
+        throw new Error('A projects list is user-scoped; account scope is not allowed');
+      }
+      return;
+    }
+
+    if (refType === 'key-pins') {
+      if (ownerType === 'account') {
+        throw new Error('Friend key records are user-scoped; account scope is not allowed');
+      }
+      return;
+    }
+
     if (refType === 'subscriptions') {
       if (ownerType === 'account') {
         throw new Error('Dismissed subscription items are user-scoped; account scope is not allowed');
@@ -236,22 +317,16 @@ export class RefStateService {
     return {ownerType, ownerId: accountId};
   }
 
-  async upsert(
+  async upsert(ctx: RequestContext, ownerType: 'user' | 'account', input: RefStateWriteInput) {
+    return (await this.write(ctx, ownerType, input)).entry;
+  }
+
+  /** `upsert`, and whether an `onlyIfAbsent` write stored the row (`created`). */
+  async write(
     ctx: RequestContext,
     ownerType: 'user' | 'account',
-    input: {
-      refType: string;
-      refId: string;
-      stateKey: string;
-      stateSubKey?: string | null;
-      data?: any;
-      ownerId?: string;
-      encrypted?: boolean;
-      encInfo?: any;
-      /** See `RefStateUpsertRequest.onlyIfEncrypted`. Honoured for `device-guard` `appPolicy`. */
-      onlyIfEncrypted?: boolean;
-    },
-  ) {
+    input: RefStateWriteInput,
+  ): Promise<{entry: any; created?: boolean}> {
     await this.assertCanAccessRef(ctx, input.refType, input.refId, ownerType);
 
     /**
@@ -378,6 +453,7 @@ export class RefStateService {
     // Guardrail: ref_state uses an upsert which can overwrite an existing encrypted entry.
     // Prevent accidental encInfo corruption by enforcing additive-only encInfo changes.
     const existing = await this.repo.findById(id);
+    if (input.onlyIfAbsent && existing) return {entry: existing, created: false};
 
     /**
      * App policy is readable since DCP-5 (decision D1). Rows written before that are encrypted, and
@@ -390,7 +466,7 @@ export class RefStateService {
     const isAppPolicy = input.refType === 'device-guard' && input.stateKey === 'appPolicy';
     const deviceSettingsOwner = isAppPolicy && resolvedOwner.ownerType === 'user' ? resolvedOwner.ownerId : undefined;
     if (isAppPolicy && input.onlyIfEncrypted && !existing?.encInfo && !existing?.encrypted) {
-      return existing ?? null;
+      return {entry: existing ?? null};
     }
     if (!(isAppPolicy && input.encInfo == null)) {
       assertEncryptedUpdateHasEncInfo({
@@ -421,11 +497,22 @@ export class RefStateService {
       encrypted: input.encInfo != null,
       encInfo: input.encInfo ?? null,
     } as any;
+    const familyAppData = isFamilyAppData(row.ownerType, row.refType, row.stateKey);
+
+    // One key, one write: the first device to store it wins, and a later one gets that row back.
+    if (input.onlyIfAbsent) {
+      const created = await this.repo.insertIfAbsent(row);
+      const entry = await this.repo.findById(id);
+      if (created && familyAppData) this.notifyFamilyAppData(row.ownerId, {...row, stateSubKey});
+      return {entry, created};
+    }
+
     // App policy is a device setting: its version moves in the same transaction (DCP-5).
     const saved = deviceSettingsOwner
       ? await this.repo.upsert(row, {bumpDeviceSettingsFor: deviceSettingsOwner})
       : await this.repo.upsert(row);
     if (deviceSettingsOwner) this.notifyDeviceSettings([deviceSettingsOwner]);
+    if (familyAppData) this.notifyFamilyAppData(row.ownerId, {...row, stateSubKey});
 
     /**
      * Tell the child's device a parent just changed app protections.
@@ -450,7 +537,7 @@ export class RefStateService {
       });
     }
 
-    return saved;
+    return {entry: saved};
   }
 
   /**
@@ -648,6 +735,9 @@ export class RefStateService {
       ? await this.repo.deleteOne(target, {bumpDeviceSettingsFor: deviceSettingsOwner})
       : await this.repo.deleteOne(target);
     if (deviceSettingsOwner && deletedCount > 0) this.notifyDeviceSettings([deviceSettingsOwner]);
+    if (deletedCount > 0 && isFamilyAppData(target.ownerType, target.refType, target.stateKey)) {
+      this.notifyFamilyAppData(target.ownerId, target);
+    }
     return {deletedCount};
   }
 }

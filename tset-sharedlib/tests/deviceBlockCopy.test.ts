@@ -37,10 +37,10 @@ describe('deviceBlockCopy', () => {
     ).toBe('No screen time left today');
   });
 
-  it('says in one sentence what is closed and when it opens, and why this app is under it (HAT-979)', () => {
+  it('says in one sentence what is not allowed and until when, and why this app is under it (HAT-979, HAT-1403)', () => {
     const games = { ...base, ruleName: 'Games' };
     expect(deviceBlockCopy({ ...games, reason: 'outside-schedule', unlockAtMs: NOON + 4 * 3_600_000 })).toEqual({
-      headline: 'Games opens at 16:00',
+      headline: 'No Games until 16:00',
       detail: 'Steam counts as Games.',
     });
     expect(deviceBlockCopy({ ...games, reason: 'budget-exhausted', unlockAtMs: null }).detail).toBe(
@@ -52,16 +52,20 @@ describe('deviceBlockCopy', () => {
     });
     expect(
       deviceBlockCopy({ ...base, ruleName: 'All Content', coversEverything: true, reason: 'outside-schedule', unlockAtMs: NOON + 3_600_000 }),
-    ).toEqual({ headline: 'Screen time opens at 13:00', detail: 'It is outside your screen time hours.' });
+    ).toEqual({ headline: 'No screen time until 13:00', detail: 'It is outside your screen time hours.' });
   });
 
   it('gives a real time when there is one and stays silent when there is not', () => {
     expect(deviceBlockCopy({ ...base, reason: 'outside-schedule', unlockAtMs: NOON + 2 * 3_600_000 }).headline).toBe(
-      'Steam opens at 14:00',
+      'No Steam until 14:00',
     );
-    // Tomorrow is named as tomorrow rather than as a clock time that has already passed today.
+    // Tomorrow is named as tomorrow, so the time is not read as one that has already passed today.
     expect(deviceBlockCopy({ ...base, reason: 'outside-schedule', unlockAtMs: NOON + 20 * 3_600_000 }).headline).toBe(
-      'Steam opens tomorrow',
+      'No Steam until 08:00 tomorrow',
+    );
+    // Later than tomorrow, the day.
+    expect(deviceBlockCopy({ ...base, reason: 'outside-schedule', unlockAtMs: NOON + 44 * 3_600_000 }).headline).toBe(
+      'No Steam until Friday',
     );
     expect(deviceBlockCopy({ ...base, reason: 'outside-schedule' }).headline).toBe("Steam isn't available right now");
     expect(deviceBlockCopy({ ...base, reason: 'budget-exhausted', unlockAtMs: null }).detail).toBe('It comes back tomorrow.');
@@ -177,7 +181,7 @@ describe('deviceBlockSubtitle', () => {
 
   it('prefers a real unlock time over a generic ask', () => {
     expect(deviceBlockSubtitle({ ...base, reason: 'budget-exhausted', unlockAtMs: NOON + 3_600_000 })).toBe(
-      'Opens again at 13:00.',
+      'Allowed again at 13:00.',
     );
   });
 });
@@ -221,7 +225,7 @@ describe('deviceBlockCopy for a used-up weekly total (HAT-1086)', () => {
   it('says this week and the day it opens, not tomorrow', () => {
     const copy = deviceBlockCopy({ ...base, reason: 'budget-exhausted', ruleName: 'Games', unlockAtMs: MONDAY });
     expect(copy.headline).toBe('No Games time left this week');
-    expect(copy.detail).toContain('Opens again on Monday.');
+    expect(copy.detail).toContain('Allowed again on Monday.');
     expect(deviceBlockCopy({ ...base, reason: 'budget-exhausted', coversEverything: true, unlockAtMs: MONDAY }).headline).toBe(
       'No screen time left this week',
     );
@@ -231,7 +235,7 @@ describe('deviceBlockCopy for a used-up weekly total (HAT-1086)', () => {
     const tomorrow = Date.UTC(2026, 7, 20, 7);
     const copy = deviceBlockCopy({ ...base, reason: 'budget-exhausted', ruleName: 'Games', unlockAtMs: tomorrow });
     expect(copy.headline).toBe('No Games time left today');
-    expect(copy.detail).toContain('Opens again tomorrow.');
+    expect(copy.detail).toContain('Allowed again tomorrow.');
   });
 });
 
@@ -245,7 +249,7 @@ describe('Block all and the check-in', () => {
       detail: 'A parent turned off apps like this one.',
     });
     expect(deviceBlockCopy({ ...at, reason: 'block-all', unlockAtMs: at.nowMs + 3_600_000 }).detail).toBe(
-      'Opens again at 19:00. A parent turned off apps like this one.',
+      'Allowed again at 19:00. A parent turned off apps like this one.',
     );
   });
 

@@ -1,4 +1,5 @@
 import {Routes} from '@interfaces/routes.interface';
+import {refuseOrRecord} from '@/utils/access_enforcement';
 import express, {Router} from 'express';
 import {ApiReq} from '@/types/api-types';
 
@@ -107,6 +108,17 @@ class ItemRoute implements Routes {
     });
 
     return normalizeItemImageApproval(entries[0]?.data);
+  }
+
+  /**
+   * An item's people (ids, names, profile pictures, reactions) go only to someone who may open the
+   * item, every caller checked, not only admins (SEC-19). Record-only under ITEM_PEOPLE_ENFORCEMENT;
+   * a refusal is the empty list these routes already answer on any error.
+   */
+  private async refusePeopleList(req: any, ctx: RequestContext, route: string): Promise<boolean> {
+    const itemId = req.body?.itemId;
+    if (typeof itemId === 'string' && itemId && (await this.itemService.canUserViewItem(ctx, itemId))) return false;
+    return refuseOrRecord('ITEM_PEOPLE_ENFORCEMENT', {req, ctx, route, reason: 'item_not_visible'});
   }
 
   private initializeRoutes() {
@@ -1205,10 +1217,12 @@ class ItemRoute implements Routes {
       '/item/permissions/list',
       authenticateJWT,
       errorHelper(async (req: ApiReq<'/item/permissions/list'>, res) => {
-        const results = await this.permissionService.listPermissionsToItemWithUserDetails(
-          RequestContext.instance(req),
-          req.body.itemId,
-        );
+        const ctx = RequestContext.instance(req);
+        if (await this.refusePeopleList(req, ctx, '/item/permissions/list')) {
+          res.json({success: true, results: []});
+          return;
+        }
+        const results = await this.permissionService.listPermissionsToItemWithUserDetails(ctx, req.body.itemId);
         const result = {
           success: true,
           results: results,
@@ -1222,10 +1236,12 @@ class ItemRoute implements Routes {
       '/item/permissionsAndReactions/list',
       authenticateJWT,
       errorHelper(async (req: ApiReq<'/item/permissionsAndReactions/list'>, res) => {
-        const results = await this.permissionService.listPermissionsAndReactions(
-          RequestContext.instance(req),
-          req.body.itemId,
-        );
+        const ctx = RequestContext.instance(req);
+        if (await this.refusePeopleList(req, ctx, '/item/permissionsAndReactions/list')) {
+          res.json({success: true, results: {permissions: [], reactions: []}});
+          return;
+        }
+        const results = await this.permissionService.listPermissionsAndReactions(ctx, req.body.itemId);
         const result = {
           success: true,
           results: results,

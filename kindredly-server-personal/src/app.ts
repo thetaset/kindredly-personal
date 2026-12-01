@@ -69,7 +69,7 @@ import UserIntegrationsGmailRoute from './routes/user_integrations_gmail.route';
 import {container} from '@/inversify.config';
 import PasskeyRoute from './routes/passkey.route';
 import EmbeddingCacheRoute from './routes/embedding_cache.route';
-import {authenticateJWTHelper, type TRequest} from '@/utils/auth_utils';
+import {authenticateJWTHelper, SIGN_IN_RENEW_HEADER, type TRequest} from '@/utils/auth_utils';
 import {initFirebaseIfConfigured} from '@/base/firebase_init';
 
 function skipLogging(req) {
@@ -290,11 +290,12 @@ class App {
       return next();
     });
 
+    // Response headers a browser client may read: the user-file ones, and on any answer the request
+    // to renew a sign-in with no end (SEC-7, `SIGN_IN_RENEW_HEADER` in `auth_utils.ts`).
+    const exposedHeaders = [...USERFILE_EXPOSED_HEADERS, SIGN_IN_RENEW_HEADER];
     if (config.origin === '*' && !config.credentials) {
       console.log('Cors with origin(s):', config.origin);
-      this.app.use(
-        cors({origin: config.origin, credentials: config.credentials, exposedHeaders: USERFILE_EXPOSED_HEADERS}),
-      );
+      this.app.use(cors({origin: config.origin, credentials: config.credentials, exposedHeaders}));
     } else {
       const origins = config.origins;
       console.log('Usering cors with orgin', origins, ' credentials: ', config.credentials);
@@ -303,7 +304,7 @@ class App {
         cors({
           origin: origins,
           credentials: config.credentials,
-          exposedHeaders: USERFILE_EXPOSED_HEADERS,
+          exposedHeaders,
         }),
       );
     }

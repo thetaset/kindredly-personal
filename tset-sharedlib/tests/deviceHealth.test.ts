@@ -112,4 +112,12 @@ describe('deviceHealth on a Linux desktop that hides the app in front (DCP-13)',
     expect(deviceHealth(admin, NOW - MIN, NOW)).toMatchObject({ state: 'protected', accountIsAdmin: true });
     expect(deviceHealth(status({ platform: 'linux' }), NOW - MIN, NOW).accountIsAdmin).toBe(false);
   });
+
+  // IOSC-13: an iPhone needs only Screen Time access, and counts no app time yet.
+  it('reports an iPhone by its Screen Time access, never by Android permissions', () => {
+    const off = deviceHealth(status({ platform: 'ios', screenTimeAccess: 'off', permissions: { usageAccess: false, overlay: false, batteryUnrestricted: true, notifications: true } } as any), NOW - MIN, NOW);
+    expect(off).toMatchObject({ state: 'cant-block', missingPermission: 'screenTime' });
+    const on = deviceHealth(status({ platform: 'ios', screenTimeAccess: 'child' }), NOW - MIN, NOW);
+    expect(on).toMatchObject({ state: 'protected', missingPermission: null, watchOnly: false, appTimeUnseen: true });
+  });
 });

@@ -62,6 +62,7 @@
     var listeners = []
     var saveTimer = null
     var pendingSave = null
+    var savesInFlight = 0
 
     var store = {
       data: JSON.parse(JSON.stringify(base)),
@@ -129,6 +130,7 @@
       pendingSave = Promise.resolve(pendingSave)
         .catch(function () {})
         .then(function () {
+          savesInFlight++
           return target.set(key, snapshot, where)
         })
         .then(function () {
@@ -139,6 +141,10 @@
           store.error = (e && e.message) || 'Could not save.'
           console.warn('[knd.store] save failed:', e)
           return false
+        })
+        .then(function (ok) {
+          savesInFlight = Math.max(0, savesInFlight - 1)
+          return ok
         })
       return pendingSave
     }
@@ -175,6 +181,31 @@
           return store.data
         })
     })()
+
+    // The family's copy changed on some member's device (HAT-1384): read it again, and tell the app
+    // only when it differs. Skipped while a save from here is waiting or on its way: that save
+    // carries this device's newer change, and its own change notice reads the result back.
+    var live = shared && opts.scope === 'account' ? hostRefState(true) : null
+    if (live && typeof live.onChange === 'function') {
+      live.onChange(function (change) {
+        if (!change || change.namespace !== ns || (change.key && change.key !== key)) return
+        if (saveTimer || savesInFlight) return
+        Promise.resolve(store.ready)
+          .then(function () {
+            return live.get(key, where)
+          })
+          .then(function (stored) {
+            if (saveTimer || savesInFlight) return
+            var value = stored && typeof stored === 'object' && 'value' in stored ? stored.value : stored
+            if (value === undefined || value === null) return
+            var next = mergeDefaults(value, base)
+            if (JSON.stringify(next) === JSON.stringify(store.data)) return
+            store.data = next
+            emit()
+          })
+          .catch(function () {})
+      })
+    }
 
     return store
   }

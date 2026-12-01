@@ -86,6 +86,11 @@ export interface DeviceAppInventoryEntry {
    * in kinds/appCategorySeed.ts deliberately outranks it.
    */
   androidCategory?: number;
+  /**
+   * iPhone only: a group's kind, as the guardian chose it on the phone (IOSC-8), as a category id
+   * (`kinds/appCategories.ts`): no store or package name says what a group of apps is.
+   */
+  categoryHint?: string;
   /** `ApplicationInfo.FLAG_SYSTEM` on Android; `/System/Applications` on macOS. Omitted when false. */
   isSystem?: boolean;
   /**
@@ -290,7 +295,13 @@ export type DeviceTamperKind =
    * Linux desktop: the guard kept the Companion closed for a stay-down the Companion never wrote:
    * one with no signature under this computer's key (CMP-69). Up to 30 minutes, then it came back.
    */
-  | 'stayDownForged';
+  | 'stayDownForged'
+  /**
+   * iPhone: Screen Time access given on the iPhone itself (`.individual`) was turned off in Settings,
+   * so iOS lifted every shield and stopped counting (IOSC-13). Seen the next time the Companion runs.
+   * Access a parent's Apple ID approved (`.child`) cannot be turned off this way.
+   */
+  | 'screenTimeAccessRevoked';
 
 /**
  * Companion self-reported health, persisted server-side in a ref_state row.
@@ -349,8 +360,14 @@ export interface DeviceGuardStatus {
     lastEventKind?: DeviceTamperKind;
     count24h?: number;
   };
-  /** Absent = android. Desktop Companions report 'macos' | 'windows' | 'linux'. */
+  /** Absent = android. Desktop Companions report 'macos' | 'windows' | 'linux'; the iPhone's 'ios'. */
   platform?: string;
+  /**
+   * iPhone only: the Screen Time access the Companion holds. "child": approved with a parent's Apple
+   * ID, so iOS refuses to turn it off; "individual": approved on the iPhone, so it can be turned off
+   * in Settings; "off" (IOSC-5, IOSC-13).
+   */
+  screenTimeAccess?: 'child' | 'individual' | 'off';
   /** Desktop only: a friendly host name for the Devices list ("Brandyn's MacBook"). */
   deviceLabel?: string;
   /** Desktop only: registered to start at login (removing it is the obvious tamper vector). */
@@ -505,6 +522,13 @@ export interface CompanionProvisionPayload {
   encInfoKey: EncInfoKey;
   serverBaseUrl: string;
   uploadEnabled: boolean;
+  /**
+   * The box's authority fingerprint (sha256 hex), sent only when this app reached the box over
+   * HTTPS, so the browser checked the box's certificate on the way (SEC-13). The Companion installs
+   * an authority it fetched over plain HTTP only when it matches this, or when it can vouch for local
+   * names only. Absent for the cloud, for a box reached over HTTP, and from older apps.
+   */
+  boxCaSha256?: string;
 }
 
 /** Parent-facing merged view of one Companion device (provisioning + status + inventory). */
@@ -572,6 +596,23 @@ export interface CompiledDeviceRule {
    * fingerprint — is unchanged for every other rule.
    */
   coversEverything?: boolean;
+  /**
+   * HAT-1389, Edu-tainment: once this rule's own day's budget is used, it goes on in what is left of
+   * that rule's day, and its minutes past its own budget count toward that rule. It stops only when
+   * both are used. Omitted on every other rule.
+   */
+  spillIntoRuleId?: string;
+  /**
+   * HAT-1389, Entertainment with "Games can have more time than Entertainment" on: the apps it leaves
+   * out (games) whose minutes still count toward its day. It does not stop them. Omitted when none.
+   */
+  countAlsoAppIds?: string[];
+  /**
+   * HAT-1389, Games with that exception on: its day's budget is measured against that rule's whole
+   * day (its own apps, its `countAlsoAppIds` and any time spilled into it) as well as its own, so
+   * games use Entertainment's time first, then their own. Omitted otherwise.
+   */
+  budgetFromRuleId?: string;
 }
 
 export interface CompiledDeviceRuleSet {

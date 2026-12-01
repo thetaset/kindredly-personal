@@ -1,0 +1,117 @@
+{
+  "id": "71-edutainment-web-time-past-its-own",
+  "behaviour": "Edu-tainment's web time past its own counts toward Entertainment on a phone with no Edu-tainment app (HAT-1389): 45 minutes of edu-tainment sites use its own 30 and 15 of Entertainment's hour, so 45 minutes of YouTube use the rest and YouTube is blocked. Edu-tainment's rule reaches the phone with no apps, to bring its web time.",
+  "clock": {
+    "nowMs": 1789491600000,
+    "familyTimeZone": "America/Los_Angeles",
+    "deviceTimeZone": "America/Los_Angeles"
+  },
+  "settings": {
+    "usageLimitsData": {
+      "contentUsageLimits": [
+        {
+          "id": "simple-edutainment",
+          "name": "Edutainment",
+          "type": "usage_only",
+          "conditions": [
+            {
+              "type": "eduValue",
+              "values": [
+                "eduval_edutainment"
+              ]
+            }
+          ],
+          "timeLimits": [
+            {
+              "hours": 0.5,
+              "daysOfWeek": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ]
+            }
+          ]
+        },
+        {
+          "id": "simple-entertainment",
+          "name": "Entertainment",
+          "type": "usage_only",
+          "conditions": [
+            {
+              "type": "eduValue",
+              "values": [
+                "eduval_fun",
+                "eduval_junk"
+              ]
+            }
+          ],
+          "timeLimits": [
+            {
+              "hours": 1,
+              "daysOfWeek": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ]
+            }
+          ]
+        }
+      ],
+      "temporaryRules": []
+    },
+    "ruleOverrideSettings": {
+      "ruleOverrides": []
+    },
+    "accessControlSettings": {},
+    "appPolicy": {
+      "version": 1,
+      "blockedCategories": [],
+      "entries": {
+        "org.example.sciencekids": {
+          "pkg": "org.example.sciencekids",
+          "categoryId": "creative",
+          "eduValue": "eduval_edutainment",
+          "updatedAt": 1
+        }
+      },
+      "updatedAt": 1
+    },
+    "appPolicyStatus": "readable"
+  },
+  "installedApps": [
+    {
+      "pkg": "com.google.android.youtube",
+      "label": "YouTube",
+      "platform": "android"
+    }
+  ],
+  "floor": [],
+  "usage": {
+    "appMsByPkg": {
+      "com.google.android.youtube": 2700000
+    },
+    "webLogs": []
+  },
+  "usageSeed": {
+    "perRuleUsedMs": {
+      "simple-edutainment": 2700000
+    }
+  },
+  "expectDevice": [
+    {
+      "pkg": "com.google.android.youtube",
+      "action": "block",
+      "reason": "budget-exhausted",
+      "ruleId": "simple-entertainment"
+    }
+  ],
+  "browserNotApplicable": "Device-only: the web time arrives as the seed. The browser's half is UsageSummaryCache's shared-time test (HAT-1389)."
+}

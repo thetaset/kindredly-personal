@@ -1,0 +1,127 @@
+{
+  "id": "68-edutainment-and-entertainment-used",
+  "behaviour": "Edu-tainment stops only when its own time and Entertainment's are both used (HAT-1389): 40 minutes of it (10 past its own 30) and 50 of YouTube use up Entertainment's hour, so both are blocked.",
+  "clock": {
+    "nowMs": 1789491600000,
+    "familyTimeZone": "America/Los_Angeles",
+    "deviceTimeZone": "America/Los_Angeles"
+  },
+  "settings": {
+    "usageLimitsData": {
+      "contentUsageLimits": [
+        {
+          "id": "simple-edutainment",
+          "name": "Edutainment",
+          "type": "usage_only",
+          "conditions": [
+            {
+              "type": "eduValue",
+              "values": [
+                "eduval_edutainment"
+              ]
+            }
+          ],
+          "timeLimits": [
+            {
+              "hours": 0.5,
+              "daysOfWeek": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ]
+            }
+          ]
+        },
+        {
+          "id": "simple-entertainment",
+          "name": "Entertainment",
+          "type": "usage_only",
+          "conditions": [
+            {
+              "type": "eduValue",
+              "values": [
+                "eduval_fun",
+                "eduval_junk"
+              ]
+            }
+          ],
+          "timeLimits": [
+            {
+              "hours": 1,
+              "daysOfWeek": [
+                0,
+                1,
+                2,
+                3,
+                4,
+                5,
+                6
+              ]
+            }
+          ]
+        }
+      ],
+      "temporaryRules": []
+    },
+    "ruleOverrideSettings": {
+      "ruleOverrides": []
+    },
+    "accessControlSettings": {},
+    "appPolicy": {
+      "version": 1,
+      "blockedCategories": [],
+      "entries": {
+        "org.example.sciencekids": {
+          "pkg": "org.example.sciencekids",
+          "categoryId": "creative",
+          "eduValue": "eduval_edutainment",
+          "updatedAt": 1
+        }
+      },
+      "updatedAt": 1
+    },
+    "appPolicyStatus": "readable"
+  },
+  "installedApps": [
+    {
+      "pkg": "org.example.sciencekids",
+      "label": "Science Kids",
+      "platform": "android"
+    },
+    {
+      "pkg": "com.google.android.youtube",
+      "label": "YouTube",
+      "platform": "android"
+    }
+  ],
+  "floor": [],
+  "usage": {
+    "appMsByPkg": {
+      "org.example.sciencekids": 2400000,
+      "com.google.android.youtube": 3000000
+    },
+    "webLogs": []
+  },
+  "usageSeed": {
+    "perRuleUsedMs": {}
+  },
+  "expectDevice": [
+    {
+      "pkg": "org.example.sciencekids",
+      "action": "block",
+      "reason": "budget-exhausted",
+      "ruleId": "simple-edutainment"
+    },
+    {
+      "pkg": "com.google.android.youtube",
+      "action": "block",
+      "reason": "budget-exhausted",
+      "ruleId": "simple-entertainment"
+    }
+  ],
+  "browserNotApplicable": "Device-only: app time exists only on the device. The browser's half is UsageSummaryCache's shared-time test (HAT-1389)."
+}

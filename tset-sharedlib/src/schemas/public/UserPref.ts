@@ -111,6 +111,12 @@ export const userPrefDefaults = {
         push: true,
         frequency: 'weekly',
       },
+      // Your move in a family game (HAT-1384). Push on: the game waits on this person. Held at
+      // bedtime and in Family Downtime by the sender's side, never emailed.
+      FAMILY_GAME_TURN: {
+        email: false,
+        push: true,
+      },
       DEFAULT: {
         email: true,
         push: false,

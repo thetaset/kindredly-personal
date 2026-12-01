@@ -11,6 +11,8 @@ import PermissionService from './permission.service';
 import {getDetailsByAccountType} from '@/defaults/products_and_plans';
 import {base64ByteSize} from '@/utils/binary_utils';
 import {UserMessageError} from 'tset-sharedlib/user-message';
+import {refuseOrRecord} from '@/utils/access_enforcement';
+import {userFileWriteRefProblem} from '@/utils/user_file_write_ref';
 
 /**
  * A preview id off a query string or JSON body. `undefined`, `null`, empty, an array with no
@@ -100,6 +102,39 @@ class UserFileService {
     return userFile;
   }
 
+  /**
+   * Who may write where (SEC-6). Profile pictures go only through /user/profileImage/update, which
+   * checks self-or-admin, so `userprofile` is refused here at once. The per-refType rules
+   * (utils/user_file_write_ref.ts) are record-only under USERFILE_WRITE_ENFORCEMENT.
+   */
+  private async assertCanWriteRef(
+    ctx: RequestContext,
+    fileInfo: {refType?: string; refId?: string; filename?: string},
+  ) {
+    if (fileInfo.refType === 'userprofile') throw new Error('Not authorized');
+    const problem = userFileWriteRefProblem(fileInfo);
+    if (
+      problem &&
+      refuseOrRecord('USERFILE_WRITE_ENFORCEMENT', {
+        ctx,
+        route: '/userfile/upload',
+        reason: problem,
+        detail: {feature: String(fileInfo.refType).slice(0, 16)},
+      })
+    ) {
+      throw new Error('Not authorized');
+    }
+  }
+
+  /** Refuses a new record at a key that already holds another family's file. */
+  private async assertKeyNotAnotherFamilys(
+    ctx: RequestContext,
+    fileInfo: {refType: string; refId: string; filename: string},
+  ) {
+    const atKey = await this.userFileRepo.findByRef(fileInfo.refId, fileInfo.refType, fileInfo.filename);
+    if (atKey && atKey.accountId !== ctx.accountId) throw new Error('Not authorized');
+  }
+
   // ROUTE-METHOD
   async uploadFile(ctx: RequestContext, fileInfo: FileUploadRequest) {
     if (fileInfo.refType == 'item') {
@@ -107,6 +142,7 @@ class UserFileService {
         throw new Error('Not authorized');
       }
     }
+    await this.assertCanWriteRef(ctx, fileInfo);
     return await this._upload(ctx, fileInfo);
   }
 
@@ -122,6 +158,7 @@ class UserFileService {
         throw new Error('Not authorized');
       }
     }
+    await this.assertCanWriteRef(ctx, fileInfo);
 
     return await this._uploadBinary(ctx, fileInfo, fileBytes);
   }
@@ -200,6 +237,7 @@ class UserFileService {
         throw new Error('Not authorized');
       }
     }
+    await this.assertCanWriteRef(ctx, fileInfo);
 
     const fileSize = fileInfo.fileSize;
 
@@ -238,6 +276,9 @@ class UserFileService {
       }
     }
 
+    // The caller's own ufId must not carry a write onto a key another family's file holds (SEC-6).
+    if (isNew && existingUserFile) await this.assertKeyNotAnotherFamilys(ctx, fileInfo);
+
     const encrypted = !!fileInfo.encInfo ? true : false;
 
     const info = {
@@ -275,7 +316,7 @@ class UserFileService {
 
   // ROUTE-METHOD
   async uploadChunkBytes(ctx: RequestContext, id: string, chunkIndex: number, chunkBytes: Buffer) {
-    const userFile = await this._getUserFileDataById(ctx, id);
+    const userFile = await this._getUserFileForWrite(ctx, id);
     await this.fileAccessProvider.uploadUserFileBytes(
       chunkBytes,
       userFile.refType,
@@ -392,6 +433,9 @@ class UserFileService {
       }
     }
 
+    // The caller's own ufId must not carry a write onto a key another family's file holds (SEC-6).
+    if (isNew && existingUserFile) await this.assertKeyNotAnotherFamilys(ctx, fileInfo);
+
     const encrypted = !!fileInfo.encInfo ? true : false;
 
     const info = {
@@ -493,6 +537,9 @@ class UserFileService {
       }
     }
 
+    // The caller's own ufId must not carry a write onto a key another family's file holds (SEC-6).
+    if (isNew && existingUserFile) await this.assertKeyNotAnotherFamilys(ctx, fileInfo);
+
     const encrypted = !!fileInfo.encInfo ? true : false;
 
     const info = {
@@ -536,14 +583,16 @@ class UserFileService {
   }
 
   // ROUTE-METHOD
+  // The route checks who may list (SEC-5, user_filedata.route.ts). The check that used to sit here
+  // never ran: the route passed the arguments swapped, so `refType == 'item'` tested the id.
   async listFilesByRef(ctx: RequestContext, refId: string, refType: string) {
-    if (refType == 'item') {
-      if (!(await this.permissionService._hasAnyPermissionDirectOrAsAdmin(ctx, refId))) {
-        throw new Error('Not authorized');
-      }
-    }
-    const userFiles = await this.userFileRepo.listByRef(refId, refType);
+    const userFiles = await this.userFileRepo.listByRef(refType, refId);
     return userFiles;
+  }
+
+  /** The user_file record stored at a key, if any. */
+  async findFileRecordByRef(refId: string, refType: string, filename: string) {
+    return await this.userFileRepo.findByRef(refId, refType, filename);
   }
 
   // ROUTE-METHOD
@@ -622,6 +671,30 @@ class UserFileService {
   }
 
   // ROUTE-METHOD
+  /**
+   * A record a chunk may be written into (SEC-20): live and the caller's family's, at once (the
+   * same "not found" for all three, so ids can't be probed); the caller's own or one an admin of
+   * that family writes, record-only under USERFILE_WRITE_ENFORCEMENT. `_getUserFileDataById` is a
+   * read check (anyone in the network) and must not gate a write.
+   */
+  private async _getUserFileForWrite(ctx: RequestContext, id: string) {
+    const userFile = await this.userFileRepo.findById(id);
+    if (!userFile || (userFile as any).deletedAt || userFile.accountId !== ctx.accountId) {
+      throw new Error(`UserFile with id ${id} not found. `);
+    }
+    if (
+      !(await ctx.isSelfOrAdmin(userFile.userId)) &&
+      refuseOrRecord('USERFILE_WRITE_ENFORCEMENT', {
+        ctx,
+        route: '/userfile/uploadChunk',
+        reason: 'chunk_not_self_or_admin',
+      })
+    ) {
+      throw new Error(`UserFile with id ${id} not found. `);
+    }
+    return userFile;
+  }
+
   private async _getUserFileDataById(ctx: RequestContext, id: string, skipAccessCheck = false) {
     const userFile = await this.userFileRepo.findById(id);
     if (!userFile) {

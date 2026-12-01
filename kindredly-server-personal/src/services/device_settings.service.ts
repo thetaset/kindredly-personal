@@ -6,6 +6,7 @@ import {familyDowntimeForDevice, normalizeFamilyDowntime} from 'tset-sharedlib/r
 import {normalizeSchoolDays} from 'tset-sharedlib/restrictions/schoolDays';
 import {normalizeAllowList} from 'tset-sharedlib/restrictions/alwaysAllowed';
 import {deviceAppGrants} from 'tset-sharedlib/restrictions/appGrants';
+import {withLowValueInEntertainment} from 'tset-sharedlib/restrictions/entertainmentCaps';
 import {restrictionsPauseAt} from 'tset-sharedlib/deviceguard/compileDeviceSettings';
 import {companionSigningPublicKey, signBrowserPause} from './companion_signing';
 import type {
@@ -78,7 +79,11 @@ export function deviceSettingsFromOptions(options: unknown): DeviceOptionSetting
 
   return {
     usageLimitsData: {
-      contentUsageLimits: Array.isArray(limits.contentUsageLimits) ? limits.contentUsageLimits : [],
+      // Low Value is part of Entertainment's time (HAT-1389): a device of any age enforces it from the
+      // limits it is sent, including limits saved before it.
+      contentUsageLimits: Array.isArray(limits.contentUsageLimits)
+        ? withLowValueInEntertainment(limits.contentUsageLimits)
+        : [],
       // Reward "new rule" grants live here, not in contentUsageLimits, each with its own `expiresAtMs`.
       // The browser merges the unexpired ones into its limits at read time
       // (`ActivityLogDataService._getUsageLimitsData`); a device does the same with its own clock.

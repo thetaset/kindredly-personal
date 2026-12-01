@@ -1,6 +1,6 @@
 import Redis from 'ioredis';
-import {config} from '@/config';
 import {logger} from '@/utils/logger';
+import {redisConnectionOptions} from '@/base/redis_options';
 
 const isTestEnv = process.env.NODE_ENV === 'test';
 
@@ -29,8 +29,7 @@ class RedisClientFactory {
   public getClient(): Redis {
     if (!this.client) {
       this.client = new Redis({
-        host: config.redis.host,
-        port: config.redis.port as number,
+        ...redisConnectionOptions(),
         maxRetriesPerRequest: isTestEnv ? 0 : 3,
         retryStrategy: (times) => {
           if (isTestEnv) return null;
@@ -70,8 +69,7 @@ class RedisClientFactory {
    */
   public createPubSubClient(): Redis {
     const client = new Redis({
-      host: config.redis.host,
-      port: config.redis.port as number,
+      ...redisConnectionOptions(),
       maxRetriesPerRequest: isTestEnv ? 0 : null, // Pub/sub clients should not have max retries
       retryStrategy: (times) => {
         if (isTestEnv) return null;

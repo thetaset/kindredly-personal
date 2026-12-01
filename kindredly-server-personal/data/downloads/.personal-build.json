@@ -1,7 +1,7 @@
 {
   "mode": "personal-prod",
   "personalServer": true,
-  "clientVersion": "3.1.7",
-  "internalSha": "68eb5b5b9f7b542560422c7b69a6037d47cb806b",
-  "builtAt": "2026-11-26T17:14:51Z"
+  "clientVersion": "3.1.8",
+  "internalSha": "6d2c2f3916567abbc66b0adb2eb3f01ea183775a",
+  "builtAt": "2026-12-01T23:56:43Z"
 }

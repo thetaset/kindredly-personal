@@ -176,6 +176,15 @@ function timeSubject(input: DeviceBlockCopyInput, appLabel: string): string {
   return input.ruleName || appLabel;
 }
 
+/**
+ * The same subject inside "No … until 16:00" (HAT-1403): "screen time" in the middle of a sentence, the
+ * rule's name for a category, the app's own name when no rule covers it.
+ */
+function untilSubject(input: DeviceBlockCopyInput, appLabel: string): string {
+  if (input.coversEverything) return 'screen time';
+  return input.ruleName || appLabel;
+}
+
 /** "Steam counts as Games." — why this app is under that limit. Nothing when the limit is the app's own. */
 function countsAsLine(input: DeviceBlockCopyInput, appLabel: string): string {
   if (input.coversEverything || !input.ruleName || input.ruleName === appLabel) return '';
@@ -190,20 +199,25 @@ function daysUntilUnlock(input: DeviceBlockCopyInput): number {
   return day(input.unlockAtMs as number) - day(input.nowMs);
 }
 
-/** HAT-1086: opening later than tomorrow means a weekly total ran out; it opens on Monday. */
+/** HAT-1086: allowed again later than tomorrow means a weekly total ran out; it comes back on Monday. */
 function opensAfterTomorrow(input: DeviceBlockCopyInput): boolean {
   return input.unlockAtMs != null && daysUntilUnlock(input) > 1;
 }
 
+/** "Allowed again at 16:00.", "Allowed again tomorrow." or "Allowed again on Monday."; nothing without a time. */
 function unlockLine(input: DeviceBlockCopyInput): string {
   if (input.unlockAtMs == null) return '';
   if (sameLocalDay(input.nowMs, input.unlockAtMs, input.tzOffsetMinutes)) {
-    return `Opens again at ${localClock(input.unlockAtMs, input.tzOffsetMinutes)}.`;
+    return `Allowed again at ${localClock(input.unlockAtMs, input.tzOffsetMinutes)}.`;
   }
   if (opensAfterTomorrow(input)) {
-    return `Opens again on ${WEEKDAY_NAMES[new Date(input.unlockAtMs + input.tzOffsetMinutes * 60_000).getUTCDay()]}.`;
+    return `Allowed again on ${weekdayOf(input.unlockAtMs, input.tzOffsetMinutes)}.`;
   }
-  return 'Opens again tomorrow.';
+  return 'Allowed again tomorrow.';
+}
+
+function weekdayOf(ms: number, tzOffsetMinutes: number): string {
+  return WEEKDAY_NAMES[new Date(ms + tzOffsetMinutes * 60_000).getUTCDay()];
 }
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -299,7 +313,7 @@ export function deviceBlockCopy(input: DeviceBlockCopyInput): DeviceBlockCopy {
       return { headline: 'Daily Check-in first', detail: 'A parent checks you in for today. Ask them.' };
     case 'checkin-self':
       return { headline: 'Daily Check-in first', detail: 'Check in on Kindredly, then this opens.' };
-    // A time block's headline is one sentence that names the limit and when it opens (HAT-979);
+    // A time block's headline is one sentence that names the limit and until when (HAT-979, HAT-1403);
     // the detail says why this app is under it.
     case 'always-blocked':
       return {
@@ -307,14 +321,20 @@ export function deviceBlockCopy(input: DeviceBlockCopyInput): DeviceBlockCopy {
         detail: [countsAsLine(input, appLabel), 'A parent set no time for this today.'].filter(Boolean).join(' '),
       };
     case 'outside-schedule': {
-      const name = timeSubject(input, appLabel);
+      const name = untilSubject(input, appLabel);
       const counts = countsAsLine(input, appLabel);
       if (input.unlockAtMs == null) {
         return { headline: `${appLabel} isn't available right now`, detail: counts || `This is outside the hours set for ${subject}.` };
       }
-      const headline = sameLocalDay(input.nowMs, input.unlockAtMs, input.tzOffsetMinutes)
-        ? `${name} opens at ${localClock(input.unlockAtMs, input.tzOffsetMinutes)}`
-        : `${name} opens tomorrow`;
+      // "No screen time until 07:00 tomorrow", never "opens" (HAT-1403).
+      const clock = localClock(input.unlockAtMs, input.tzOffsetMinutes);
+      const days = daysUntilUnlock(input);
+      const headline =
+        days <= 0
+          ? `No ${name} until ${clock}`
+          : days === 1
+            ? `No ${name} until ${clock} tomorrow`
+            : `No ${name} until ${weekdayOf(input.unlockAtMs, input.tzOffsetMinutes)}`;
       return { headline, detail: counts || (input.coversEverything ? 'It is outside your screen time hours.' : '') };
     }
     case 'budget-exhausted': {
