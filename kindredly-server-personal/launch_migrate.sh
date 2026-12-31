@@ -13,6 +13,12 @@ if [ -z "${PASSWORD_SALT:-}" ] || [ -z "${PASSWORD_STORAGE_ENCRYPTION_KEY:-}" ];
     exit 1
 fi
 
+# This folder is mounted over the image, which hides the shared library the image built. The
+# migrations read its dist/ and the server reads its packages, so both are made here.
+# The compiler's record of its last build is kept in dist/ too: with dist/ gone it builds again.
+(cd ../tset-sharedlib && npm install --include=dev --no-save \
+    && npx tsc --tsBuildInfoFile dist/.tsbuildinfo && node scripts/copy-json-assets.js)
+
 npm install
 
 if [ "$MIGRATE_OPTION" == "create" ]; then

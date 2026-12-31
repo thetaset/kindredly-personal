@@ -1,10 +1,6 @@
 # Common build stage
 FROM node:21.6.2-bullseye
 
-RUN apt-get update && apt-get install -y \
-    dnsutils \
- && rm -rf /var/lib/apt/lists/*
-
 # Create app directory
 RUN mkdir -p /app
 RUN mkdir -p /app/tset-sharedlib
@@ -14,11 +10,9 @@ WORKDIR /app
 
 RUN npm install -g npm@10.5.0
 
-RUN npm install -g knex
-RUN npm install -g cross-env
-RUN npm install -g nodemon
-RUN npm install -g ts-node
-RUN npm install -g tsconfig-paths
+# Fixed versions: the server runs through ts-node, which cannot use TypeScript 7, and an
+# install without a version brings that in.
+RUN npm install -g typescript@5.8.2 ts-node@10.9.2 tsconfig-paths@4.2.0 knex@3.1.0 cross-env@7.0.3 nodemon@3.1.9
 
 # Shared Deps and code build
 COPY tset-sharedlib /app/tset-sharedlib
