@@ -17,6 +17,8 @@ class OpenAuthValidatorService implements AuthValidatorService {
   private users = new UserRepo();
 
   async validateUserCredentialsForRegistration(userData: CreateUserDto) {
+    // Nobody signs in with Google or Apple here, so a sent id is nobody's (SEC-45).
+    userData.loginId = undefined;
     if (userData.loginType == LoginType.internal) {
       if (!userData.username) {
         throw new HttpException(400, 'Username is required');

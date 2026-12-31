@@ -1,0 +1,1 @@
+import{a6 as r,a7 as s,a8 as t}from"./appHandoffGuestCCXnWb_J.js";import{c as e}from"./vue-runtimeBp2cvgPW.js";function o(){return{isAdmin:e(()=>t.value),isChild:e(()=>s.value.isRestrictedUser===!0),isCurator:e(()=>r.value)}}export{o as u};

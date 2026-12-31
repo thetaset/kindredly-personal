@@ -1,4 +1,6 @@
 import Verification from '../../../tset-sharedlib/src/schemas/public/Verification';
+import {emailBody} from '@/templates/email.templates';
+import {escapeHtml} from '@/utils/text_utils';
 
 export const WELCOME_TITLE_MESSAGE = `Welcome to Kindredly (Kindredly.ai)!`;
 
@@ -16,44 +18,44 @@ export const ERROR_MESSAGE: Record<string, string> = {
 };
 
 export function RESET_PASSWORD_MSG(user, verification: Verification, config: {serverHostname: string}) {
-  return `
-    Password Reset requested for ${user.username}.
-    <br/>
-    <br/>
-    To reset password, enter the verification code below or click <a href="${config.serverHostname}/kindredapp/#/forgotPassword?verificationCode=${verification._id}">here</a>
-    <br/>
-    <br/>
-    Your Verification Code is: ${verification._id}
-    <br/>
-    <br/>
-    This verification email will expire in 10 minutes.
-    <br/>
-    <br/>
-    If you did NOT request to reset your password, please click the following like to <a href="${config.serverHostname}/contactUs">Support</a>
-    
-    `;
+  return emailBody({
+    category: 'Account security',
+    headline: 'Reset your password',
+    lead:
+      `Enter this code to reset the password for <strong>${escapeHtml(user.username)}</strong>, ` +
+      `or use the button below.`,
+    code: verification._id,
+    codeNote: 'This code expires in 10 minutes.',
+    action: {
+      label: 'Reset password',
+      href: `${config.serverHostname}/kindredapp/#/forgotPassword?verificationCode=${verification._id}`,
+    },
+    secondary: {
+      label: 'If you did not ask for this, ignore this email or contact support.',
+      href: `${config.serverHostname}/contactUs`,
+    },
+  });
 }
 
 export function RECOVER_ACCOUNT_ACCESS_MSG(user, verification: Verification, config: {serverHostname: string}) {
-  return `
-    Account Recovery requested for ${user.username}.
-    <br/>
-    <br/>
-    To continue account recovery, enter the verification code below or click <a href="${config.serverHostname}/kindredapp/#/forgotPassword/recovery?verificationCode=${verification._id}">here</a>
-    <br/>
-    <br/>
-    Your Verification Code is: ${verification._id}
-    <br/>
-    <br/>
-    After signing in, go to Encryption Settings and use your saved recovery key to restore encrypted data access.
-    <br/>
-    <br/>
-    This verification email will expire in 10 minutes.
-    <br/>
-    <br/>
-    If you did NOT request account recovery, please click the following like to <a href="${config.serverHostname}/contactUs">Support</a>
-    
-    `;
+  return emailBody({
+    category: 'Account security',
+    headline: 'Recover your account',
+    lead:
+      `Enter this code to recover the account for <strong>${escapeHtml(user.username)}</strong>, ` +
+      `or use the button below. After signing in, go to Encryption Settings and use your saved recovery key ` +
+      `to restore access to your encrypted data.`,
+    code: verification._id,
+    codeNote: 'This code expires in 10 minutes.',
+    action: {
+      label: 'Continue recovery',
+      href: `${config.serverHostname}/kindredapp/#/forgotPassword/recovery?verificationCode=${verification._id}`,
+    },
+    secondary: {
+      label: 'If you did not ask for this, ignore this email or contact support.',
+      href: `${config.serverHostname}/contactUs`,
+    },
+  });
 }
 
 export function ACCOUNT_INVITE_MSG(
@@ -64,43 +66,34 @@ export function ACCOUNT_INVITE_MSG(
   inviterName: string,
   message: string,
 ) {
-  return (
-    `
-  Greetings! You have been invited to join ${inviterName}'s Kindredly family!
-  <br/>
-  <br/>
-
-  ` +
-    (message || message == 'null' ? `<br/>Invite Message:<br/>${message}` : '') +
-    `
-  <br/>
-  <br/>
-  Click <a href="${inviteLink}">here</a> to join ${inviterName}'s family.
-  <br/>
-  <br/>
-  This invitation will expire within 48 hours.
-  <br/>
-  <br/>
-  ${inviterName}'s email is ${accountUser.email}. Only join this user's family if you know who they are.
-  <br/>
-  <br/>
-  Invite Code: ${inviteCode}
-  <br/>
-  <br/>
-  Learn more about Kindredly at <a href='${config.serverHostname}'>kindredly.ai</a>
-  `
-  );
+  // The lead is HTML, so the name and the message are escaped there. `emailBody` escapes the headline
+  // and the secondary line itself, so the name goes into those as typed (escaped twice, "O'Brien"
+  // read "O&#39;Brien", HAT-1468).
+  const note =
+    message && message !== 'null' ? `<br/><br/><strong>Invite message:</strong><br/>${escapeHtml(message)}` : '';
+  return emailBody({
+    category: 'Family invitation',
+    tone: 'info',
+    headline: `Join ${inviterName}'s family`,
+    lead: `You have been invited to join ${escapeHtml(inviterName)}'s Kindredly family.${note}`,
+    details: [
+      ['Invite code', inviteCode],
+      ['Expires', 'In 48 hours'],
+    ],
+    action: {label: 'Join the family', href: inviteLink},
+    secondary: {
+      label: `Only join if you know ${inviterName}. Their email is ${accountUser.email}.`,
+    },
+  });
 }
 
 export function INVITATION_TO_ACCOUNT(config, inviteCode: string, invitedEmail: string) {
-  return `
-  You invited ${invitedEmail} to join your Kindredly family!
-  <br/>
-  <br/>
-  ${invitedEmail} should receive an email with a link to join your family shortly.  The link will expire in 48 hours.
-  <br/>
-  <br/>
-  <br/>
-  Learn more about Kindredly at <a href='${config.serverHostname}'>kindredly.ai</a>
-  `;
+  return emailBody({
+    category: 'Family invitation',
+    headline: 'Your invitation is on its way',
+    lead:
+      `${escapeHtml(invitedEmail)} should receive an email with a link to join your family shortly. ` +
+      `The link expires in 48 hours.`,
+    secondary: {label: 'Manage your family', href: `${config.serverHostname}/kindredapp/#/settings`},
+  });
 }

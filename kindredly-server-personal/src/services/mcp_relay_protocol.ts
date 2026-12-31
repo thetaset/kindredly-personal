@@ -21,10 +21,11 @@ const INSTRUCTIONS =
   "Kindredly is a family's private library and parental controls app. These tools look things up in " +
   "the signed-in person's Kindredly. Call one only when the person asks for something in their " +
   'Kindredly (their family, library, tasks or controls), never on your own to answer anything else. ' +
-  'A tool that changes something asks the person to tap Agree in Kindredly first, unless they trust ' +
-  'you for a while; a tool says when it is waiting for them. ' +
-  "A call works only while Kindredly is open on one of the person's devices; if a tool says " +
-  'it is not open, ask them to open it. When you save something to their library, pass what they ' +
+  'Changes to their library and tasks run at once once they have allowed you. A change to a ' +
+  "child's limits, blocks or filters asks them to tap Agree in Kindredly first; a tool says when it " +
+  "is waiting for them. A call works only while Kindredly is open on one of the person's devices; " +
+  'when none is, Kindredly sends their phone a notification, and a tool that says it is not open ' +
+  'means ask them to open it. When you save something to their library, pass what they ' +
   'asked for (request) and, for something you made, a two-line summary, so they can find it again. ' +
   'To make an app or game for the family (a Kindredly App), read getAppGuide, save it as one HTML ' +
   'page with saveApp, then checkApp until it works; readApp gives an app back to change. A bigger ' +

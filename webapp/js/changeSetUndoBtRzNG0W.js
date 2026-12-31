@@ -1,0 +1,1 @@
+function d(o){var c;const n=o==null?void 0:o.result;if(o!=null&&o.success&&(n!=null&&n.success||n!=null&&n.alreadyUndone))return{ok:!0,reason:""};const u=(c=((n==null?void 0:n.undoResults)||[]).find(a=>a&&!a.success))==null?void 0:c.error;return{ok:!1,reason:String((n==null?void 0:n.error)||u||(o==null?void 0:o.error)||(o==null?void 0:o.message)||"")}}export{d as u};

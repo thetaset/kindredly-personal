@@ -6,6 +6,7 @@ import EventAuditService from './record_event.service';
 import {MAIN_EMAIL_TEMPLATE, KEY_DIL, friendRequestTemplate} from '@/templates/email.templates';
 
 import NotificationService from './notification.service';
+import PermissionService from './permission.service';
 import {FriendRepo} from '@/db/friend.repo';
 import {UserRepo} from '@/db/user.repo';
 import {RequestContext} from '../base/request_context';
@@ -20,6 +21,7 @@ class FriendService {
   private evenLogService = new EventAuditService();
   private notificationsService = container.resolve(NotificationService);
   private friends = new FriendRepo();
+  private permissionService = new PermissionService();
 
   /**
    * A child never sends or accepts a friend request themselves: the app hides those buttons from
@@ -220,6 +222,8 @@ class FriendService {
 
     await this.friends.deleteWithId(this.createFriendId(friendUserId, targetUserId));
     await this.friends.deleteWithId(this.createFriendId(targetUserId, friendUserId));
+    // What was shared by name is a row of its own, which outlived the friendship (HAT-1557).
+    await this.permissionService.removeSharesBetween(targetUserId, friendUserId);
   }
 
   async denyFriend(ctx: RequestContext, targetUserId, friendUserId) {

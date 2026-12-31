@@ -36,8 +36,9 @@ export enum NotificationType {
   FOLLOWING_UPDATE = 'FOLLOWING_UPDATE',
   RESTRICTED_USER_PUBLISHED = 'RESTRICTED_USER_PUBLISHED',
   /**
-   * A child's Kindredly Guard device stopped reporting, reported a tamper attempt,
-   * or had its uninstall protection removed.
+   * Protection on a child's device was tampered with or turned off: a tamper attempt,
+   * uninstall protection removed, the extension removed, a sign-in ended. Never for a
+   * device that only stopped reporting (founder, 2026-12-03).
    *
    * Its own category on purpose: `canSend` gates push delivery per notification
    * type, so folding these into an existing type would let a parent who muted that

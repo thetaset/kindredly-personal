@@ -3,7 +3,7 @@
  * screen uses, for each closed target in each step of the plan. Worked out here, with the plan,
  * because iOS draws the shield from an extension that has a few megabytes and no engine.
  *
- * The words can name a day ("No screen time until 07:00 tomorrow"), so a step that runs past the
+ * The words can name a day ("No screen time until 7:00 AM tomorrow"), so a step that runs past the
  * family's midnight gets them again from that midnight, and the extension shows the last set that
  * began by now. Only the extension knows the app's name (iOS hands it over as it draws), so the
  * words carry `IOS_SHIELD_APP_NAME` where the name goes.
@@ -60,7 +60,7 @@ function askFor(target: string, label: string, decision: IosDecision, atMs: numb
 }
 
 /** A closing decision's words from `fromMs`, again from each family midnight before `untilMs`. */
-function wordsOf(decision: IosDecision, fromMs: number, untilMs: number, zone: string, ask?: (atMs: number) => AccessRequestDraft | undefined): IosShieldWords[] {
+function wordsOf(decision: IosDecision, fromMs: number, untilMs: number, zone: string, locale: string | null | undefined, ask?: (atMs: number) => AccessRequestDraft | undefined): IosShieldWords[] {
   const moments = [fromMs]
   for (let t = nextFamilyDayStartMs(fromMs, zone); t < untilMs; t = nextFamilyDayStartMs(t, zone)) moments.push(t)
   const list: IosShieldWords[] = []
@@ -71,6 +71,7 @@ function wordsOf(decision: IosDecision, fromMs: number, untilMs: number, zone: s
       unlockAtMs: decision.unlockAtMs,
       nowMs: at,
       tzOffsetMinutes: familyClock(at, zone).offsetMinutes,
+      locale,
       ruleName: decision.ruleName,
       coversEverything: decision.coversEverything,
       platform: 'ios',
@@ -85,12 +86,12 @@ function wordsOf(decision: IosDecision, fromMs: number, untilMs: number, zone: s
   return list
 }
 
-function wordsFor(step: IosPlanStep, untilMs: number, zone: string, labels: Record<string, string>): Record<string, IosShieldWords[]> {
+function wordsFor(step: IosPlanStep, untilMs: number, zone: string, labels: Record<string, string>, locale: string | null | undefined): Record<string, IosShieldWords[]> {
   const words: Record<string, IosShieldWords[]> = {}
   for (const [target, decision] of Object.entries(step.decisions)) {
     // A reminder never closes anything on an iPhone, so it has no shield to word.
     if (decision.action !== 'block') continue
-    words[target] = wordsOf(decision, step.atMs, untilMs, zone, (at) => askFor(target, labels[target] ?? target, decision, at))
+    words[target] = wordsOf(decision, step.atMs, untilMs, zone, locale, (at) => askFor(target, labels[target] ?? target, decision, at))
   }
   return words
 }
@@ -99,9 +100,9 @@ function wordsFor(step: IosPlanStep, untilMs: number, zone: string, labels: Reco
  * The plan with each step's shield words, and each limit's. `labels`: each target's name as Kindredly
  * shows it (the guardian's name for a group), for the asks.
  */
-export function withShieldWords(plan: IosPlan, labels: Record<string, string> = {}): IosPlanWithWords {
+export function withShieldWords(plan: IosPlan, labels: Record<string, string> = {}, locale?: string | null): IosPlanWithWords {
   const steps = [plan.now, ...plan.changes]
-  const worded = steps.map((step, i) => ({ ...step, words: wordsFor(step, steps[i + 1]?.atMs ?? plan.horizonEndMs, plan.timeZone, labels) }))
+  const worded = steps.map((step, i) => ({ ...step, words: wordsFor(step, steps[i + 1]?.atMs ?? plan.horizonEndMs, plan.timeZone, labels, locale) }))
   const budgets = plan.budgets.map((budget) => ({
     ...budget,
     // From the day's start or now, whichever is later, until it opens again. Every target the limit
@@ -109,7 +110,7 @@ export function withShieldWords(plan: IosPlan, labels: Record<string, string> = 
     // used-up limit's ask is for more time, which is the day's, not an app's.
     words:
       budget.exhausted.action === 'block'
-        ? wordsOf(budget.exhausted, Math.max(plan.now.atMs, budget.dayStartMs), budget.exhausted.unlockAtMs ?? budget.dayEndMs, plan.timeZone, (at) => {
+        ? wordsOf(budget.exhausted, Math.max(plan.now.atMs, budget.dayStartMs), budget.exhausted.unlockAtMs ?? budget.dayEndMs, plan.timeZone, locale, (at) => {
             const target = budget.closesTargets?.[0] ?? IOS_OTHER_APPS
             return askFor(target, labels[target] ?? target, budget.exhausted, at)
           })

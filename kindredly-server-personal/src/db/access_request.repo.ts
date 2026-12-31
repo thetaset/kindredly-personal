@@ -67,4 +67,14 @@ export class AccessRequestRepo extends BaseRepo<AccessRequest> {
       .orderBy('createdAt', 'desc')
       .limit(limit);
   }
+
+  /** This requester's recent asks for more time, to find a page whose category the AI already changed. */
+  async listRecentTimeRequestsByRequester(accountId: string, requesterId: string, since: Date, limit = 200) {
+    if (!accountId || !requesterId) return [];
+    return await this.query()
+      .where({accountId, requesterId, type: 'time'} as any)
+      .andWhere('createdAt', '>=', since)
+      .orderBy('createdAt', 'desc')
+      .limit(limit);
+  }
 }

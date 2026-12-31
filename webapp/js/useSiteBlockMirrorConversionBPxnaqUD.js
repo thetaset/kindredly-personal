@@ -1,0 +1,1 @@
+import{a as o,cI as s}from"./appHandoffGuestCCXnWb_J.js";import{useSiteBlocks as i}from"./useSiteBlocksDfAL5XYO.js";import{o as n}from"./vue-runtimeBp2cvgPW.js";function f(r){const t=i(r);n(()=>{var e;((e=o.currentUser)==null?void 0:e.type)!=="admin"||!r.value||s(!1).then(()=>{if((o.users||[]).length)return t.convertMirrors()}).catch(()=>{})})}export{f as u};

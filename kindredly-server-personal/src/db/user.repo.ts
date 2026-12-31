@@ -53,8 +53,16 @@ export class UserRepo extends BaseRepo<User> {
     return await this.where({email}).first();
   }
 
-  async findByLoginId(loginId: string) {
-    return await this.where({loginId}).first();
+  /**
+   * The person Google or Apple says is signing in, by the id it gives them. `user_login_id_unique`
+   * keeps one id on one user (SEC-45), except on a database where two already shared one, which has no
+   * such index. There, the one that signs in with this provider comes first, then the oldest, so an id
+   * put on a newer account can't take over the sign-in.
+   */
+  async findByLoginId(loginId: string, loginType: string) {
+    return await this.where({loginId})
+      .orderByRaw('("loginType" IS NOT DISTINCT FROM ?) DESC, "createdAt" ASC', [loginType])
+      .first();
   }
 
   async findByUsername(username: string) {

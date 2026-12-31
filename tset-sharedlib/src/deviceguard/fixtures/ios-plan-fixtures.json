@@ -7080,6 +7080,115 @@
           "ruleId": "simple-overall"
         }
       ]
+    },
+    {
+      "id": "75-block-everything-closes-task-apps",
+      "behaviour": "\"Block all access\" with Everything closes every app, Task-Related and Unknown ones too: the calendar closes beside the game, the learning app, the browser, the VPN and the remote access app. The floor still comes first (HAT-1578, founder 2026-12-28). A computer's browser with Kindredly in it is left to Kindredly; one without it closes, as here.",
+      "decideAtMs": 1789491600000,
+      "input": {
+        "settings": {
+          "usageLimitsData": {
+            "contentUsageLimits": [],
+            "temporaryRules": []
+          },
+          "ruleOverrideSettings": {
+            "ruleOverrides": []
+          },
+          "accessControlSettings": {
+            "restrictAll": true,
+            "restrictAllExpires": 0,
+            "restrictAllEverything": true
+          },
+          "appPolicy": null,
+          "appPolicyStatus": "readable"
+        },
+        "familyTimeZone": "America/Los_Angeles",
+        "deviceTimeZone": "America/Los_Angeles",
+        "nowMs": 1789491600000,
+        "installedApps": [
+          {
+            "pkg": "com.roblox.client",
+            "label": "Roblox",
+            "platform": "ios"
+          },
+          {
+            "pkg": "com.duolingo",
+            "label": "Duolingo",
+            "platform": "ios"
+          },
+          {
+            "pkg": "com.google.android.calendar",
+            "label": "Calendar",
+            "platform": "ios"
+          },
+          {
+            "pkg": "com.android.chrome",
+            "label": "Chrome",
+            "platform": "ios"
+          },
+          {
+            "pkg": "com.nordvpn.android",
+            "label": "NordVPN",
+            "platform": "ios"
+          },
+          {
+            "pkg": "com.philandro.anydesk",
+            "label": "AnyDesk",
+            "platform": "ios"
+          }
+        ],
+        "targets": [
+          "com.roblox.client",
+          "com.duolingo",
+          "com.google.android.calendar",
+          "com.android.chrome",
+          "com.nordvpn.android",
+          "com.philandro.anydesk"
+        ],
+        "floor": [],
+        "usageByTargetMs": {},
+        "usageSeed": {
+          "perRuleUsedMs": {}
+        }
+      },
+      "expect": [
+        {
+          "pkg": "com.roblox.client",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.duolingo",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.google.android.calendar",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.android.chrome",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.nordvpn.android",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.philandro.anydesk",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        }
+      ]
     }
   ]
 }

@@ -1,5 +1,6 @@
 import {config} from '@/config';
 import {getEmailTransport} from '@/base/email_transport';
+import {escapeHtml} from '@/utils/text_utils';
 import {logger} from '@/utils/logger';
 
 /**
@@ -8,6 +9,10 @@ import {logger} from '@/utils/logger';
  * and `services/__tests__/notification.service.emailLinks.test.ts` - mock this
  * module and read `mock.calls[0]` by index. An options object would be tidier
  * and would break both without any type error to warn you.
+ *
+ * `footerReason` is the "why you got this" line the Quiet template shows above
+ * the footer links (HAT-1455). It is the last argument, and optional, so every
+ * existing call site keeps its meaning.
  *
  * WHAT CHANGED: this used to build an SES request inline, which is why it could
  * not be shipped to a self-hosted box and was excluded from the sync instead.
@@ -21,11 +26,19 @@ function sendEmail(
   template: string = null,
   BccAddresses = [],
   sourceEmail = 'Kindredly @ kindredly.ai <support-noreply@kindredly.ai>',
+  footerReason = '',
 ) {
-  let data = template != null ? template.replace('CONTENT_BODY', HTMLContent) : HTMLContent;
+  // Function replacements: a body or a reason containing "$&" or "$'" is text,
+  // not a replacement pattern.
+  let data = template != null ? template.replace('CONTENT_BODY', () => HTMLContent) : HTMLContent;
 
   // replace all instance of "SERVER_HOSTNAME" with the actual server hostname
   data = data.replace(/SERVER_HOSTNAME/g, config.serverHostname);
+
+  const reasonHtml = footerReason
+    ? `<p style="margin: 0 0 10px 0; font-size: 12px; line-height: 1.6; color: #7a828c;">${escapeHtml(footerReason)}</p>`
+    : '';
+  data = data.replace('<!--REASON-->', () => reasonHtml);
 
   const message = {
     to: ToAddresses,

@@ -1,4 +1,5 @@
 import type { ReasonCode } from './activity.types'
+import { blockHeadline } from '../engine/words'
 
 export const REASON_LABELS: Partial<Record<ReasonCode, string>> = {
   'custom-blocked-url': 'Blocked site',
@@ -107,13 +108,15 @@ export const REASON_UI_COPY: Partial<Record<ReasonCode, ReasonUICopy>> = {
   },
   'checkpoint-pending': {
     title: 'Ask a parent before you get online.',
-    detailTitle: 'Daily Check-in',
+    // The same first line as every device's (ENG-1e).
+    detailTitle: blockHeadline('checkin'),
     detailBody:
       'A parent has to unblock you before you can get online today. Ask them below, or ask them in person.',
   },
   'earn-access-pending': {
     title: 'Finish what comes first.',
-    detailTitle: 'Earn access',
+    // With nothing named yet; the block page names what is locked once it has read the rule (ENG-1e).
+    detailTitle: blockHeadline('earn-access'),
     detailBody: 'This opens once the steps for it are done.',
   },
   'out-of-time-range': {
@@ -133,14 +136,14 @@ export const REASON_UI_COPY: Partial<Record<ReasonCode, ReasonUICopy>> = {
     detailBody:
       "This device hasn't finished downloading your library yet, so we can't tell whether this page is approved. Try again in a moment.",
   },
-  // Only "Block all web access" produces this; "a rule" sent a child looking for one about this
+  // Only "Block all access" produces this; "a rule" sent a child looking for one about this
   // site. It can be set with an end time, and by an admin for their own account, so it names the
   // setting and both ways it ends rather than a parent who turns it off.
   'restrict-all': {
     title: 'All web access is blocked.',
     detailTitle: 'All web access is blocked',
     detailBody:
-      'Block all web access is on for this account, so no site opens until it is turned off or its time runs out.',
+      'Block all access is on for this account, so no site opens until it is turned off or its time runs out.',
   },
   // Had no copy, so the block page fell back to "This page is blocked" with nothing under it.
   'no-matching-rule': {
@@ -150,7 +153,7 @@ export const REASON_UI_COPY: Partial<Record<ReasonCode, ReasonUICopy>> = {
   },
   'family-downtime': {
     title: 'Family Downtime.',
-    detailTitle: 'Family Downtime',
+    detailTitle: blockHeadline('family-downtime'),
     detailBody: 'Screens are off for the whole family right now. An admin set this.',
   },
 }

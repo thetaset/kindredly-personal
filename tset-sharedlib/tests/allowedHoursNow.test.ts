@@ -28,6 +28,18 @@ describe('outsideAllowedHoursNow', () => {
     expect(outsideAllowedHoursNow(s, at(12, 0), TZ)).toBe(true);
   });
 
+  // HAT-737 finding 2: the family games close when devices and the browser do.
+  it('closes at the end minute, as devices and the browser do', () => {
+    const s = settings([allRule([{ start: '07:00', end: '20:30' }])]);
+    expect(outsideAllowedHoursNow(s, at(20, 29), TZ)).toBe(false);
+    expect(outsideAllowedHoursNow(s, at(20, 30), TZ)).toBe(true);
+  });
+
+  it('drops a window it cannot read and keeps the others, as devices do', () => {
+    expect(outsideAllowedHoursNow(settings([allRule([{ start: 'abc', end: '20:30' }])]), at(22, 0), TZ)).toBe(false);
+    expect(outsideAllowedHoursNow(settings([allRule([{ start: 'abc', end: '20:30' }, { start: '07:00', end: '20:30' }])]), at(22, 0), TZ)).toBe(true);
+  });
+
   it('ignores a limit on one kind of site', () => {
     const s = settings([allRule([{ start: '07:00', end: '20:30' }], 'advanced')]);
     expect(outsideAllowedHoursNow(s, at(22, 0), TZ)).toBe(false);

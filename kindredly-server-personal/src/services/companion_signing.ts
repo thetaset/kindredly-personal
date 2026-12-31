@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import {config} from '@/config';
+import {isKindredlyServerKey} from 'tset-sharedlib/deviceguard/serverKeys';
 
 /**
  * The server's ECDSA P-256 key for statements a linked computer's root service acts on (HAT-766).
@@ -11,6 +12,9 @@ import {config} from '@/config';
  * ECDSA P-256 with SHA-256, signatures in DER: the one kind every computer can check with what it
  * already has. macOS's own `openssl` (LibreSSL 3.3) cannot load an Ed25519 key, and Windows
  * PowerShell's .NET has no Ed25519; both verify P-256, as Linux's OpenSSL does.
+ *
+ * Installed computers hold Kindredly's own public keys (`KINDREDLY_SERVER_KEYS`, CHP-22), so a cloud
+ * server has to keep signing with one of them; a family's own box signs with its own.
  *
  * The key is `COMPANION_SIGNING_KEY` (a 32-byte seed in base64) or, unset, derived from the JWT
  * secret with HKDF, so a server, a family's own box included, needs no new secret to sign.
@@ -96,6 +100,37 @@ export function signBrowserPause(input: {deviceId: string; pauseUntilMs: number;
   const message = `kindredly-browser-pause:v1:${input.deviceId}:${Math.trunc(untilMs)}:${Math.trunc(input.nowMs)}`;
   const signature = crypto.sign('sha256', Buffer.from(message), keys().privateKey).toString('base64');
   return {message, signature, untilMs: Math.trunc(untilMs)};
+}
+
+/**
+ * "A guardian removed this device", signed (S3): `kindredly-device-removed:v1:<device>:<signed at>`.
+ * Sent with `AuthDeviceRemoved`, each time the removed computer asks, so its administrator service
+ * takes off the browser rules and stops restarting the Companion, with nobody at the computer to
+ * type a password. A computer keeps its device id when it is linked again, so this is signed only while it
+ * has not been (`SessionService.deviceStaysRemoved`), and the service refuses one signed before its link.
+ */
+export function signDeviceRemoved(input: {
+  deviceId: string;
+  nowMs: number;
+}): {message: string; signature: string} | null {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(input.deviceId)) return null;
+  const message = `kindredly-device-removed:v1:${input.deviceId}:${Math.trunc(input.nowMs)}`;
+  const signature = crypto.sign('sha256', Buffer.from(message), keys().privateKey).toString('base64');
+  return {message, signature};
+}
+
+/**
+ * What is wrong with this server's key, for its log at start, or null: a key the computers already out
+ * there do not hold, or a `COMPANION_SIGNING_KEY` that is not one. Never throws: the server starts either
+ * way, and only what it signs for a Companion fails.
+ */
+export function companionKeyProblem(): string | null {
+  try {
+    if (isKindredlyServerKey(companionSigningPublicKey())) return null;
+    return 'this server signs with a key installed Companions do not hold (KINDREDLY_SERVER_KEYS): they will refuse pauses and removals';
+  } catch (error) {
+    return `this server cannot sign for Companions: ${error instanceof Error ? error.message : String(error)}`;
+  }
 }
 
 /** For tests: forget the key, after changing config. */

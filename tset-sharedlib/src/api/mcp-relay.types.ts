@@ -25,6 +25,8 @@ export interface McpRelaySealedFrame {
   envelope: McpRelaySealedEnvelope;
   /** See `McpRelayFrame.msLeft`. */
   msLeft?: number;
+  /** See `McpRelayFrame.granted`. Outside the envelope: the server set it, not the AI app. */
+  granted?: boolean;
 }
 
 /** What `/mcpRelay/pairing/redeem` gives the program: its token and the device's public key. */

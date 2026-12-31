@@ -1,0 +1,1 @@
+import{_ as r}from"./appHandoffGuestCCXnWb_J.js";import"./vue-runtimeBp2cvgPW.js";import"./cjs-helpersC4iS2aBk.js";import"./bootstrap-vue-nextVUpNkp6M.js";import"./dexie2jmnBxhj.js";var m=function(){return r(()=>import("./model.minCdqdRUPQ.js"),[])},n=[function(){return r(()=>import("./group1-shard1of1.minDUujGfpw.js"),[])}];export{m as modelJson,n as weightBundles};

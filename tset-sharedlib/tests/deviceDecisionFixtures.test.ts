@@ -10,8 +10,10 @@
  * The browser's usage engine reads the sources directly
  * (`tset-client/src/bg/services/activitylog/__tests__/decisionFixtures.browser.test.ts`).
  *
- * After changing a fixture or the compiler, regenerate, then run the three consumers:
+ * After changing a fixture or the compiler, regenerate (the made-up settings, AND-2, are built from these
+ * cases too), then run the three consumers:
  *   cd tset-sharedlib && UPDATE_DECISION_FIXTURES=1 npx jest tests/deviceDecisionFixtures.test.ts
+ *   cd tset-sharedlib && UPDATE_GENERATED_SETTINGS=1 npx jest tests/generatedSettings.test.ts
  *   cd tset-client/android && ./gradlew :companion:testDebugUnitTest
  *   cd tset-electron && npx vitest run src/rules/__tests__/decisionFixtures.test.ts
  *   cd tset-client && npm run test -- src/bg/services/activitylog/__tests__/decisionFixtures.browser.test.ts

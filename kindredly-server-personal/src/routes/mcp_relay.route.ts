@@ -264,6 +264,7 @@ class McpRelayRoute implements Routes {
           ctx.getCurrentUserId(),
           req.body?.connectionId,
           streamOf(ctx),
+          req.body?.grant === true,
         );
         res.json({success: true, results: {agreed}});
       }),

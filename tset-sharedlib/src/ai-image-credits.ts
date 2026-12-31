@@ -15,6 +15,13 @@ export const AI_IMAGE_CREDIT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /** The 429 `errorType` when a family has no credits left. */
 export const AI_IMAGE_CREDITS_USED = 'AI_IMAGE_CREDITS_USED';
 
+/**
+ * Making a picture with AI is for adults (founder, 2026-12-12, HAT-1494): the 428 `errorType`, and
+ * the words the server and the device both say to a child who asks.
+ */
+export const AI_PICTURES_FOR_ADULTS = 'AI_PICTURES_FOR_ADULTS';
+export const AI_PICTURES_FOR_ADULTS_MESSAGE = 'Making pictures with AI is for adults.';
+
 export type AiImageCredits = {
   /** The plan's weekly allowance. */
   perWeek: number;

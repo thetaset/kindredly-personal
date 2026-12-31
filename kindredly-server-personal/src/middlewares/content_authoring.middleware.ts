@@ -5,6 +5,7 @@ import {getSharedPlanPolicy} from 'tset-sharedlib/plan-policy';
 import {FEED_BUILDER_CHAT_MODE, FEED_BUILDER_UNAVAILABLE} from 'tset-sharedlib/track-generation';
 import {LESSON_BUILDER_CHAT_MODE, LESSON_BUILDER_UNAVAILABLE} from 'tset-sharedlib/lesson-authoring';
 import {PROJECT_FILL_FOR_ADULTS} from 'tset-sharedlib/project-generation';
+import {AI_PICTURES_FOR_ADULTS, AI_PICTURES_FOR_ADULTS_MESSAGE} from 'tset-sharedlib/ai-image-credits';
 
 export const CONTENT_AUTHORING_PLUS_MESSAGE = 'Writing lessons and learning feeds with Kindredly AI is part of Plus.';
 
@@ -102,21 +103,29 @@ export async function requireBuilderChat(req: Request, res: Response, next: Next
  * Mount it after `requireContentAuthoring` and before `aiCostGuard`, so a refused request takes no
  * hold on the family's limits. A 428, never a 403: installed clients sign out on an auth status.
  */
-export async function refuseRestricted(req: Request, res: Response, next: NextFunction): Promise<void> {
-  try {
-    const user = await RequestContext.instance(req).getCurrentUser();
-    if (user?.type === 'restricted') {
-      res.status(428).json({
-        success: false,
-        errorType: PROJECT_FILL_FOR_ADULTS,
-        message: 'Filling a project with AI is for adults.',
-      });
-      return;
+export const refuseRestricted = refuseChild(PROJECT_FILL_FOR_ADULTS, 'Filling a project with AI is for adults.');
+
+/**
+ * Refuses a child a picture (founder, 2026-12-12, HAT-1494). The cost guard admits a child whose AI
+ * tools are on, and Kinbot's picture tool reached this route for any child with Kinbot on: the
+ * request was never checked as a child's chat message is, and the picture never passed the picture
+ * filter. Mount it before `aiCostGuard`, so a refused request holds no image credit.
+ */
+export const refuseChildPictures = refuseChild(AI_PICTURES_FOR_ADULTS, AI_PICTURES_FOR_ADULTS_MESSAGE);
+
+function refuseChild(errorType: string, message: string) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      const user = await RequestContext.instance(req).getCurrentUser();
+      if (user?.type === 'restricted') {
+        res.status(428).json({success: false, errorType, message});
+        return;
+      }
+      next();
+    } catch (error: any) {
+      console.error('[content_authoring] could not check who is asking', error);
+      if (!res.headersSent)
+        res.status(500).json({success: false, message: 'Could not check who is asking.', statusCode: 500});
     }
-    next();
-  } catch (error: any) {
-    console.error('[content_authoring] could not check who is asking', error);
-    if (!res.headersSent)
-      res.status(500).json({success: false, message: 'Could not check who is asking.', statusCode: 500});
-  }
+  };
 }

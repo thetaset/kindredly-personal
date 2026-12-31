@@ -1,0 +1,1 @@
+const e={title:"{app} is asking",once:"Only this once. The request ends after 10 minutes.",agree:"Agree",deny:"Deny",saveError:"Couldn't send your answer. Try again.",listCaption:"AI apps",ask:{items:"Items: {names}.",itemsAndMore:"Items: {names} and {count} more.",reachesChild:"{children} will see it.",andLast:"{names} and {last}",aChild:"A child"}};export{e as a};

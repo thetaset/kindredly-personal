@@ -8,6 +8,7 @@ import NotificationService from '@/services/notification.service';
 import {container} from '@/inversify.config';
 import {NotificationType} from '@/typing/enum_strings';
 import {UserType} from 'tset-sharedlib/shared.types';
+import {MCP_RELAY_OPEN_KINDREDLY_EVENT} from 'tset-sharedlib/api';
 import {AuditLogService} from '@/services/audit_log.service';
 import {RefStateService} from '@/services/ref_state.service';
 import {SessionService} from '@/services/session.service';
@@ -23,7 +24,7 @@ import {deviceHoldsAll, newAppsNotice, whoseDevice} from '@/services/companionTa
 import {escapeHtml} from '@/utils/text_utils';
 import {selfRemovalApprover} from '@/services/companionSelfRemoval';
 import {RefStateRepo} from '@/db/ref_state.repo';
-import {DeviceUsageService} from '@/services/device_usage.service';
+import {DeviceUsageService, browserReporterId} from '@/services/device_usage.service';
 import {DeviceFolderRepo} from '@/db/device_folder.repo';
 import {USAGE_DEVICE_KEY_STATE, USAGE_REF_ID, USAGE_REPORT_STATE} from 'tset-sharedlib/types/device-guard.types';
 
@@ -53,6 +54,9 @@ const SETTINGS_EVENTS_HEADERS = {
  */
 /** Enough to be useful in a notification, few enough to stay one readable line. */
 const MAX_REPORTED_APPS = 5;
+
+/** A device's own `device-guard` rows, deleted with it (Remove device, and a device removing itself). */
+const DEVICE_STATE_KEYS = ['provisioning', 'status', 'appInventory', 'tamperIncident', 'witnessByDevice'];
 
 /**
  * The only body `/companion/apps/inventory` takes: `{data: {encryptedData}, encInfo: {v: 1, iv, keys}}`,
@@ -183,8 +187,8 @@ class DeviceGuardRoute implements Routes {
      * cannot gate itself. See the note at the check itself for why "self" is not
      * enough on this particular route.
      *
-     * NOT deleted: the `witness` row. It is per-owner, keyed 'main-app' rather than
-     * by device, and belongs to the tamper watch rather than to any one device.
+     * NOT deleted: an older Android app's `witness` row. It is per-owner, keyed 'main-app' rather
+     * than by device, and nothing reads it any more (CRF-5).
      */
     this.router.post(
       '/companion/devices/remove',
@@ -226,8 +230,9 @@ class DeviceGuardRoute implements Routes {
 
         // `tamperIncident` goes with it, and not for tidiness: `loadIncident` keys by
         // (ownerId, deviceId) and re-linking reuses the deviceId, so an orphan would
-        // suppress or mis-fire the first alert after a remove-and-relink.
-        const stateKeys = ['provisioning', 'status', 'appInventory', 'tamperIncident'];
+        // suppress or mis-fire the first alert after a remove-and-relink. So does the
+        // device's `witnessByDevice` row, which would alert again after a relink (CHP-18).
+        const stateKeys = DEVICE_STATE_KEYS;
         let deletedRows = 0;
         for (const stateKey of stateKeys) {
           const result = await this.refStateService.delete(ctx, 'user', {
@@ -311,7 +316,7 @@ class DeviceGuardRoute implements Routes {
           'device_removed',
         );
         let deletedRows = 0;
-        for (const stateKey of ['provisioning', 'status', 'appInventory', 'tamperIncident']) {
+        for (const stateKey of DEVICE_STATE_KEYS) {
           deletedRows += await this.refStates.deleteOne({
             refType: 'device-guard',
             refId: 'companion',
@@ -591,8 +596,11 @@ class DeviceGuardRoute implements Routes {
 
     /**
      * DCP-27: this device's sealed app-time report, and the child's other devices' (see
-     * `DeviceUsageService`). Device token only: the child and the device come from the token, so a
-     * device can report only for itself and read only its own child's reports.
+     * `DeviceUsageService`). With a device token, the child and the device come from the token, so a
+     * device can report only for itself and read only its own child's reports. DCP-9 (HAT-1469): a
+     * signed-in browser reports its own web time the same way, for the signed-in person, filed under
+     * its client id (`browserReporterId`). A server before this answered a browser 403, and the browser
+     * then keeps its time in the usage seed, as before.
      */
     this.router.post(
       '/companion/usage/sync',
@@ -600,9 +608,14 @@ class DeviceGuardRoute implements Routes {
       errorHelper(async (req: ApiReq<'/companion/usage/sync'>, res) => {
         const ctx = RequestContext.instance(req);
         const userId = ctx.getSessionUserId();
-        const deviceId = ctx.getTokenDeviceId();
+        const tokenDeviceId = ctx.getTokenDeviceId();
+        const deviceId = tokenDeviceId || browserReporterId(req.headers?.['tsclientid']);
         if (!userId || !deviceId) {
-          return res.json({success: false, message: 'Only a linked device can report its time.', status: 403});
+          return res.json({
+            success: false,
+            message: 'Only a linked device or a signed-in browser can report its time.',
+            status: 403,
+          });
         }
         const results = await this.deviceUsageService.sync(
           {userId, deviceId, report: req.body?.report, limitUsedUp: req.body?.limitUsedUp},
@@ -616,7 +629,8 @@ class DeviceGuardRoute implements Routes {
      * The desktop Companion's nudge stream (DCP-8, decision D5): an SSE stream a device token may
      * hold, carrying only `deviceSettingsChanged`, so a guardian's change reaches a computer in
      * seconds with no browser open. The event has no content; the Companion answers it with a fetch
-     * of `/companion/settings/current`. Everything else sent to the child's browsers is filtered out
+     * of `/companion/settings/current`. It also carries `mcpRelayOpenKindredly` (HAT-1506), sent only
+     * to the user the token is for, so only a Companion linked as that adult opens Kindredly. Everything else sent to the child's browsers is filtered out
      * by the SSE manager for this connection. Phones get the same nudge as a silent push instead.
      */
     this.router.get(
@@ -651,7 +665,9 @@ class DeviceGuardRoute implements Routes {
 
         try {
           const alive = await this.sseManager.registerConnection(clientId, userId, req, res, {
-            events: ['deviceSettingsChanged'],
+            // And, for a Companion linked as an adult, the content-free ask to open Kindredly when
+            // their AI app calls with none of their Kindredlys open (HAT-1506).
+            events: ['deviceSettingsChanged', MCP_RELAY_OPEN_KINDREDLY_EVENT],
           });
           if (!alive) return;
           // A comment, not an event: the Companion learns the stream is up from it, and it says nothing.

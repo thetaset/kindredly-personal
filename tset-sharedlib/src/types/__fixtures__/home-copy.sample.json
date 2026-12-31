@@ -7,6 +7,28 @@
   "bigAndSimple": false,
   "searchPlaceholder": "Search or ask",
   "canAsk": true,
+  "addressPlaceholder": "Search Work or enter address",
+  "spaces": {
+    "label": "Work",
+    "color": "#7bc8a4",
+    "choices": [
+      {
+        "id": "",
+        "name": "Everything",
+        "on": false
+      },
+      {
+        "id": "sp_work",
+        "name": "Work",
+        "on": true
+      },
+      {
+        "id": "sp_school",
+        "name": "School",
+        "on": false
+      }
+    ]
+  },
   "wallpaper": {
     "color": "rgb(18, 18, 18)",
     "image": "home-wallpaper.jpg",
@@ -32,7 +54,8 @@
     {
       "id": "i1",
       "title": "Bedtime stories",
-      "icon": "book",
+      "icon": "folder",
+      "collection": true,
       "to": "/collection/i1",
       "thumb": "home-pinned-i1.jpg"
     },
@@ -40,6 +63,7 @@
       "id": "i2",
       "title": "Math practice",
       "icon": "calculator",
+      "collection": false,
       "to": "/collection/i2",
       "thumb": null
     }
@@ -49,6 +73,7 @@
       "id": "r1",
       "title": "Volcano video",
       "icon": "film",
+      "collection": false,
       "to": null,
       "thumb": "home-pinned-r1.jpg"
     }
@@ -60,6 +85,7 @@
         "id": "q1",
         "title": "Weather",
         "icon": "link-45deg",
+        "collection": false,
         "to": null,
         "thumb": null
       }

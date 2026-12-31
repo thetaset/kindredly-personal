@@ -214,6 +214,13 @@ export interface AccessRequestDetails {
   limitId?: string;
   reasonCode?: ReasonCode;
   contentInfo?: ActivityContentInfo;
+  /**
+   * For type 'time' (HAT-1579): the child ticked "This isn't Entertainment". `contentInfo.eduValue`
+   * is the category they mean.
+   */
+  wrongCategory?: boolean;
+  /** A parent's own Category rule put the page there, so the AI leaves it to a parent. */
+  categorySetByParent?: boolean;
   /** For non-URL access requests (e.g., approve a specific in-app action). */
   actionCode?: string;
   /**
@@ -234,6 +241,12 @@ export interface AccessRequestDetails {
    */
   itemId?: string;
   name?: string;
+  /**
+   * For type 'itemContent' (HAT-1477): why the library check stopped the item — sexual content or
+   * strong language — and what kind of content it is, so the parent knows what they are allowing.
+   */
+  checkReason?: 'sexual' | 'strong-language';
+  checkKind?: 'books' | 'pdfs' | 'notes' | 'files';
   /** For type 'appCapability': the app's display name, shown beside the capability asked for. */
   itemName?: string;
   /** Optional visibility/variant for the action (e.g. link-only vs friends & family). */
@@ -312,6 +325,18 @@ export interface ActivityLogInfoBase {
   contentInfo?: ActivityContentInfo;
   result?: ActivityProcessingResult;
   activitySessionId?: string;
+  /**
+   * The page this visit started from (HAT-1476): the page shown before it in the same tab, or, for
+   * the first page of a tab opened from another, the page showing in that tab. An
+   * `activitySessionId`. Missing on entries from before it was recorded and from apps that don't.
+   */
+  fromActivitySessionId?: string;
+  /**
+   * The space that was on, on that device, when the visit began (HAT-1517, SPC-15): the space's id,
+   * never its name. Missing with no space on, on entries from before it was recorded, and from
+   * apps that don't.
+   */
+  spaceId?: string;
   pipelineRefId?: string;
   decisionRefId?: string;
   decisionSource?: ActivityDecisionTrace['decisionSource'];
@@ -334,6 +359,12 @@ export interface ActivityLogEntry extends ActivityLogInfoBase {
   clientId?: string;
   complete?: boolean;
   updates: number;
+  /**
+   * Recorded as time on screen (HAT-737, decision 8): the entry grew only while its page was in
+   * front, through a reading pause, so it joins the next only across a missed heartbeat. Absent on
+   * an entry recorded before, which keeps the 2 minutes it was always joined by.
+   */
+  onScreen?: boolean;
 }
 
 export interface ActivityMonitorData {

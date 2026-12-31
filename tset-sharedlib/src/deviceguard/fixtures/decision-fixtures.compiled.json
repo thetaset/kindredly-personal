@@ -326,7 +326,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -627,7 +628,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -963,7 +965,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -1264,7 +1267,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -1582,7 +1586,8 @@
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -1870,7 +1875,8 @@
             ]
           }
         },
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -2212,7 +2218,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -2513,7 +2520,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -2849,7 +2857,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -3150,7 +3159,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -3464,7 +3474,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -3743,7 +3754,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -4091,7 +4103,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -4404,7 +4417,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -4752,7 +4766,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -5065,7 +5080,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -5396,7 +5412,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -5692,7 +5709,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -6029,7 +6047,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -6337,7 +6356,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -6656,7 +6676,8 @@
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -6942,7 +6963,8 @@
             ]
           }
         },
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -7285,7 +7307,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -7601,7 +7624,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -7949,7 +7973,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -8250,7 +8275,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -8586,7 +8612,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -8887,7 +8914,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -9220,7 +9248,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -9518,7 +9547,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -9866,7 +9896,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -10179,7 +10210,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -10510,7 +10542,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -10806,7 +10839,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -11139,7 +11173,8 @@
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -11454,7 +11489,8 @@
           ],
           "note": "Screens are resting."
         },
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -11800,7 +11836,8 @@
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -12104,7 +12141,8 @@
           ],
           "note": "Screens are resting."
         },
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -12455,6 +12493,7 @@
           "com.touchtype.swiftkey"
         ],
         "browsers": "withKindredly",
+        "runningOutWarnMs": 600000,
         "restrictionsPause": {
           "untilMs": 1789492500000
         }
@@ -12766,6 +12805,7 @@
           }
         },
         "browsers": "withKindredly",
+        "runningOutWarnMs": 600000,
         "restrictionsPause": {
           "untilMs": 1789492500000
         }
@@ -13112,7 +13152,8 @@
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -13420,7 +13461,8 @@
             ]
           }
         },
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -13776,6 +13818,7 @@
           "com.touchtype.swiftkey"
         ],
         "browsers": "withKindredly",
+        "runningOutWarnMs": 600000,
         "restrictionsPause": {
           "untilMs": 1789492500000
         }
@@ -14098,6 +14141,7 @@
           "note": "Screens are resting."
         },
         "browsers": "withKindredly",
+        "runningOutWarnMs": 600000,
         "restrictionsPause": {
           "untilMs": 1789492500000
         }
@@ -14451,7 +14495,8 @@
             "android:com.roblox.client"
           ]
         },
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -14765,7 +14810,8 @@
             "macos:com.roblox.client"
           ]
         },
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -15114,7 +15160,8 @@
           "android:com.google.android.calendar",
           "android:com.android.chrome"
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -15433,7 +15480,8 @@
           "macos:com.google.android.calendar",
           "macos:com.android.chrome"
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -15548,7 +15596,8 @@
         ],
         "alwaysAllowAppIds": [
           "android:com.google.android.calendar"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -15622,7 +15671,8 @@
         },
         "alwaysAllowAppIds": [
           "macos:com.google.android.calendar"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -15951,7 +16001,8 @@
             "until": 1789492500000
           }
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -16243,7 +16294,8 @@
             "until": 1789492500000
           }
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -16566,7 +16618,8 @@
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
         ],
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -16852,7 +16905,8 @@
             ]
           }
         },
-        "browsers": "withKindredly"
+        "browsers": "withKindredly",
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -17195,7 +17249,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -17509,7 +17564,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -17865,7 +17921,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -18186,7 +18243,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -18536,7 +18594,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -18851,7 +18910,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -19197,7 +19257,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -19508,7 +19569,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -19858,7 +19920,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -20173,7 +20236,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -20526,7 +20590,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -20844,7 +20909,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -21189,7 +21255,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -21493,7 +21560,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -21837,7 +21905,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -22146,7 +22215,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -22486,7 +22556,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -22797,7 +22868,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -23164,7 +23236,8 @@
             }
           ],
           "horizonEndMs": 1792134000000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -23496,7 +23569,8 @@
             }
           ],
           "horizonEndMs": 1792134000000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -23846,7 +23920,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -24161,7 +24236,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -24507,7 +24583,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -24818,7 +24895,8 @@
             }
           ],
           "horizonEndMs": 1791961200000
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -25170,7 +25248,8 @@
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey",
           "com.vendor.clock"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -25480,7 +25559,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -25823,7 +25903,8 @@
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey",
           "com.vendor.clock"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -26125,7 +26206,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -26448,7 +26530,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -26760,7 +26843,8 @@
           "newApps": [
             "macos:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -27131,7 +27215,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -27455,7 +27540,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -27807,7 +27893,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -28124,7 +28211,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -28476,7 +28564,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -28793,7 +28882,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -29148,7 +29238,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -29468,7 +29559,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -29827,7 +29919,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -30151,7 +30244,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -30510,7 +30604,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -30834,7 +30929,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -31186,7 +31282,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -31503,7 +31600,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -31875,7 +31973,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -32206,7 +32305,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -32569,7 +32669,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -32897,7 +32998,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -33246,7 +33348,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -33566,7 +33669,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -33921,7 +34025,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -34241,7 +34346,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -34596,7 +34702,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -34916,7 +35023,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -35281,7 +35389,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -35611,7 +35720,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -35959,7 +36069,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -36260,7 +36371,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -36596,7 +36708,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -36897,7 +37010,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -36974,7 +37088,8 @@
             "android:com.philandro.anydesk",
             "android:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37045,7 +37160,8 @@
             "macos:com.philandro.anydesk",
             "macos:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37155,7 +37271,8 @@
             "android:com.duolingo",
             "android:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37206,7 +37323,8 @@
             "macos:com.duolingo",
             "macos:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37279,7 +37397,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37311,7 +37430,8 @@
         "usageSeed": {
           "dateKey": "2026-09-15",
           "perRuleUsedMs": {}
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37405,7 +37525,8 @@
           "appIds": [
             "android:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37470,7 +37591,8 @@
           "appIds": [
             "macos:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37570,7 +37692,8 @@
           "appIds": [
             "android:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37629,7 +37752,8 @@
           "appIds": [
             "macos:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37724,7 +37848,8 @@
           "appIds": [
             "android:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37790,7 +37915,8 @@
           "appIds": [
             "macos:com.roblox.client"
           ]
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37886,7 +38012,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -37947,7 +38074,8 @@
         "usageSeed": {
           "dateKey": "2026-09-15",
           "perRuleUsedMs": {}
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -38043,7 +38171,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -38104,7 +38233,8 @@
         "usageSeed": {
           "dateKey": "2026-09-15",
           "perRuleUsedMs": {}
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -38447,7 +38577,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -38755,7 +38886,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -39118,7 +39250,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -39446,7 +39579,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -39809,7 +39943,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -40137,7 +40272,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -40503,7 +40639,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -40834,7 +40971,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -41194,7 +41332,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -41519,7 +41658,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -41881,7 +42021,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -42202,7 +42343,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -42554,7 +42696,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -42871,7 +43014,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -43231,7 +43375,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -43562,7 +43707,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -43922,7 +44068,8 @@
           "com.sec.android.app.popupcalculator",
           "com.sec.android.inputmethod",
           "com.touchtype.swiftkey"
-        ]
+        ],
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -44247,7 +44394,8 @@
               "vivaldi-stable"
             ]
           }
-        }
+        },
+        "runningOutWarnMs": 600000
       },
       "expect": [
         {
@@ -44261,6 +44409,191 @@
           "action": "block",
           "reason": "budget-exhausted",
           "ruleId": "simple-overall"
+        }
+      ]
+    },
+    {
+      "id": "75-block-everything-closes-task-apps",
+      "platform": "android",
+      "behaviour": "\"Block all access\" with Everything closes every app, Task-Related and Unknown ones too: the calendar closes beside the game, the learning app, the browser, the VPN and the remote access app. The floor still comes first (HAT-1578, founder 2026-12-28). A computer's browser with Kindredly in it is left to Kindredly; one without it closes, as here.",
+      "nowMs": 1789491600000,
+      "dateKey": "2026-09-15",
+      "floor": [],
+      "usageByPkgMs": {},
+      "ruleSet": {
+        "version": 1,
+        "generatedAt": 1789491600000,
+        "tzOffsetMinutes": -420,
+        "serverTimeSkewMs": 0,
+        "rules": [],
+        "safetyAllowlist": [
+          "com.thetaset.companion",
+          "com.thetaset.kindred"
+        ],
+        "usageSeed": {
+          "dateKey": "2026-09-15",
+          "perRuleUsedMs": {}
+        },
+        "notCountedAppIds": [
+          "android",
+          "com.android.calculator2",
+          "com.android.camera",
+          "com.android.camera2",
+          "com.android.deskclock",
+          "com.android.dialer",
+          "com.android.incallui",
+          "com.android.packageinstaller",
+          "com.android.permissioncontroller",
+          "com.android.server.telecom",
+          "com.android.settings",
+          "com.android.systemui",
+          "com.coloros.alarmclock",
+          "com.google.android.GoogleCamera",
+          "com.google.android.calculator",
+          "com.google.android.deskclock",
+          "com.google.android.dialer",
+          "com.google.android.inputmethod.latin",
+          "com.google.android.packageinstaller",
+          "com.google.android.permissioncontroller",
+          "com.miui.calculator",
+          "com.oneplus.calculator",
+          "com.oneplus.camera",
+          "com.oneplus.deskclock",
+          "com.oplus.camera",
+          "com.samsung.android.dialer",
+          "com.samsung.android.honeyboard",
+          "com.samsung.android.incallui",
+          "com.sec.android.app.camera",
+          "com.sec.android.app.clockpackage",
+          "com.sec.android.app.popupcalculator",
+          "com.sec.android.inputmethod",
+          "com.touchtype.swiftkey"
+        ],
+        "blockAll": {
+          "untilMs": 0,
+          "appIds": [
+            "android:com.android.chrome",
+            "android:com.duolingo",
+            "android:com.google.android.calendar",
+            "android:com.nordvpn.android",
+            "android:com.philandro.anydesk",
+            "android:com.roblox.client"
+          ],
+          "everything": true
+        },
+        "runningOutWarnMs": 600000
+      },
+      "expect": [
+        {
+          "pkg": "com.roblox.client",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.duolingo",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.google.android.calendar",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.android.chrome",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.nordvpn.android",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.philandro.anydesk",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        }
+      ]
+    },
+    {
+      "id": "75-block-everything-closes-task-apps",
+      "platform": "macos",
+      "behaviour": "\"Block all access\" with Everything closes every app, Task-Related and Unknown ones too: the calendar closes beside the game, the learning app, the browser, the VPN and the remote access app. The floor still comes first (HAT-1578, founder 2026-12-28). A computer's browser with Kindredly in it is left to Kindredly; one without it closes, as here.",
+      "nowMs": 1789491600000,
+      "dateKey": "2026-09-15",
+      "floor": [],
+      "usageByPkgMs": {},
+      "ruleSet": {
+        "version": 1,
+        "generatedAt": 1789491600000,
+        "tzOffsetMinutes": -420,
+        "serverTimeSkewMs": 0,
+        "rules": [],
+        "safetyAllowlist": [
+          "com.thetaset.companion",
+          "com.thetaset.kindred"
+        ],
+        "usageSeed": {
+          "dateKey": "2026-09-15",
+          "perRuleUsedMs": {}
+        },
+        "blockAll": {
+          "untilMs": 0,
+          "appIds": [
+            "macos:com.android.chrome",
+            "macos:com.duolingo",
+            "macos:com.google.android.calendar",
+            "macos:com.nordvpn.android",
+            "macos:com.philandro.anydesk",
+            "macos:com.roblox.client"
+          ],
+          "everything": true
+        },
+        "runningOutWarnMs": 600000
+      },
+      "expect": [
+        {
+          "pkg": "com.roblox.client",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.duolingo",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.google.android.calendar",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.android.chrome",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.nordvpn.android",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
+        },
+        {
+          "pkg": "com.philandro.anydesk",
+          "action": "block",
+          "reason": "block-all",
+          "ruleId": null
         }
       ]
     }

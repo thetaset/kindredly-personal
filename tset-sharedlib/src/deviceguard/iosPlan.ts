@@ -1,6 +1,6 @@
 /**
- * The iPhone Companion's plan (IOSC-3): what to close now, each moment in the next two days when that
- * changes, and how much time each limit has left, worked out from the settings Kindredly sends.
+ * The iPhone Companion's plan (IOSC-3): what to close now, each moment in the next week when that
+ * changes, and how much time each limit has left each day, worked out from the settings Kindredly sends.
  *
  * Why a plan rather than a check whenever an app opens, as on Android and the computer: iOS never tells
  * the Companion which app is in front and never lets it run to look at the clock. It closes apps with
@@ -27,8 +27,14 @@ import { nextRuleChangeAtMs } from './nextRuleChange'
 import { timeLeftToday } from './timeLeft'
 import { familyClock, familyWeekKey, familyWeekStartMs, isKnownTimeZone } from './familyClock'
 
-/** Two days: past tonight's midnight and the next, so a plan made late in the evening still covers tomorrow. */
-export const IOS_PLAN_HORIZON_MS = 48 * 60 * 60 * 1000
+/**
+ * A week. The iPhone plans again only when the Companion runs (opened, a push, a background refresh), and
+ * iOS may not run it for days: swiped away, Background App Refresh off, Low Power Mode. Until the plan
+ * runs out its extensions keep applying it (HAT-1468 #26: two days left Downtime unstarted and no limit
+ * counted from the third). They hold only the next moments and two days of limits at once (iOS takes
+ * about 20 schedules), and reach further as each passes.
+ */
+export const IOS_PLAN_HORIZON_MS = 7 * 24 * 60 * 60 * 1000
 
 /** How finely a daylight-saving change is looked for: every zone in use changes on a quarter hour. */
 const OFFSET_SCAN_MS = 15 * 60 * 1000
@@ -41,6 +47,8 @@ export type IosPlanInput = {
   /** The iPhone's clock with the server's skew already added. */
   nowMs: number
   serverTimeSkewMs?: number
+  /** The locale the shield writes times in ("en-US" 7:00 PM); absent, the engine's own (UX-075). */
+  locale?: string | null
   /** The iPhone's app groups and named apps, `platform: 'ios'`, as Kindredly's App limits lists them. */
   installedApps: DeviceAppInventoryEntry[]
   /** What to decide for, as rules name them here (no `ios:`). */
@@ -89,8 +97,8 @@ export type IosPlanStep = { atMs: number; decisions: Record<string, IosDecision>
 
 /**
  * A limit with time on it in one family day (or that day's week): what a DeviceActivity threshold
- * counts, and what the shield closes once it is reached (IOSC-9). Today's, and tomorrow's as it stands
- * at tomorrow's midnight, so the iPhone counts tomorrow with the Companion closed.
+ * counts, and what the shield closes once it is reached (IOSC-9). Today's, and each later day's to the
+ * plan's end as it stands at that day's midnight, so the iPhone counts them with the Companion closed.
  */
 export type IosBudget = {
   ruleId: string
@@ -99,6 +107,12 @@ export type IosBudget = {
   coversEverything: boolean
   /** The targets whose time counts toward it; null is every app on the iPhone. */
   countedTargets: string[] | null
+  /**
+   * Those of `countedTargets` (or of every target) whose time spends none of it: Always allowed, not
+   * screen time, nothing may close (`countedUsage`). iOS counts a limit on every app over every app, so
+   * the iPhone adds their time to the threshold as it is reached; a limit on groups counts without them.
+   */
+  uncountedTargets: string[]
   /**
    * What it closes once used up: the decision every one of `closesTargets` gets until
    * `exhausted.unlockAtMs`. Null is every target. Never an Always allowed app, nor one nothing may close.
@@ -113,7 +127,8 @@ export type IosBudget = {
   dayEndMs: number
   /**
    * What the iPhone's threshold counts to over the whole day: `leftMs` and this iPhone's own time today
-   * in `countedTargets`, which iOS counts again from the day's start (`includesPastActivity`).
+   * in `countedTargets` but `uncountedTargets`, which iOS counts again from the day's start
+   * (`includesPastActivity`).
    */
   thresholdMs: number
 }
@@ -134,7 +149,7 @@ export type IosPlan = {
   usageReport: DeviceUsageReport | null
   /** The other devices' reports kept, for the next plan's `othersHeld`; null when none were given. */
   othersHeld: OthersState | null
-  /** Today's family day, and tomorrow's when the plan reaches it: when the iPhone counts each day's time. */
+  /** Today's family day, and each later one the plan reaches: when the iPhone counts each day's time. */
   familyDays: { startMs: number; endMs: number }[]
 }
 
@@ -298,6 +313,8 @@ function budgetsOf(input: IosPlanInput, ruleSet: DeviceRuleSet, zone: string, at
   const nextDayMs = nextFamilyDayStartMs(atMs, zone)
   // What nothing may close, as `decide` leaves it open whatever the limit (HAT-152).
   const open = new Set([...(input.floor ?? []), ...ruleSet.safetyAllowlist, ...(ruleSet.alwaysAllowAppIds ?? [])])
+  // Time that spends no budget: those, and a phone's apps that are not screen time (`countedUsage`).
+  const uncounted = (target: string) => open.has(target) || ruleSet.notCountedAppIds?.has(target) === true
   // Next Monday 00:00. From today's midday, so a clock change in between cannot move a day across midnight.
   const daysToMonday = 7 - ((clock.dayOfWeek + 6) % 7)
   const nextWeekMs = familyClock(clock.dayStartMs + 12 * 60 * 60 * 1000 + daysToMonday * 24 * 60 * 60 * 1000, zone).dayStartMs
@@ -309,13 +326,16 @@ function budgetsOf(input: IosPlanInput, ruleSet: DeviceRuleSet, zone: string, at
     const countedTargets = targetsOf(counted, input.targets)
     const closes = targetsOf(rule.appIds, input.targets)
     const closesTargets = closes === null && !input.targets.some((target) => open.has(target)) ? null : (closes ?? input.targets).filter((target) => !open.has(target))
-    // Always allowed apps spend no budget (`countedUsage`), so their time is not in the threshold either.
-    const countedHereMs = (countedTargets ?? input.targets).reduce((sum, target) => sum + (open.has(target) ? 0 : usageByPkgMs.get(target) ?? 0), 0)
+    // Always allowed apps spend no budget (`countedUsage`), so their time is not in the threshold either;
+    // the iPhone adds what iOS counts of it as it goes (`uncountedTargets`).
+    const uncountedTargets = (countedTargets ?? input.targets).filter(uncounted)
+    const countedHereMs = (countedTargets ?? input.targets).reduce((sum, target) => sum + (uncounted(target) ? 0 : usageByPkgMs.get(target) ?? 0), 0)
     budgets.push({
       ruleId: row.ruleId,
       label: row.label,
       coversEverything: row.coversEverything,
       countedTargets,
+      uncountedTargets,
       closesTargets,
       leftMs: row.leftMs,
       weekly: row.weekly === true,
@@ -331,7 +351,7 @@ function budgetsOf(input: IosPlanInput, ruleSet: DeviceRuleSet, zone: string, at
 /**
  * The plan. `now` holds at `nowMs`; each of `changes` holds from its `atMs` until the next. A change
  * that only time spent can cause (a limit running out) is not in `changes`: that is `budgets`, today's
- * and then tomorrow's.
+ * and then each later day's.
  */
 export function planForIphone(asked: IosPlanInput): IosPlan {
   const zone = planTimeZone(asked.familyTimeZone, asked.deviceTimeZone)
@@ -366,10 +386,12 @@ export function planForIphone(asked: IosPlanInput): IosPlan {
 
   const now = decideAll(input, segment.ruleSet, zone, input.nowMs, today)
   const budgets = budgetsOf(input, segment.ruleSet, zone, input.nowMs, today)
-  const tomorrowMs = nextFamilyDayStartMs(input.nowMs, zone)
-  if (tomorrowMs < horizonEndMs) budgets.push(...budgetsOf(input, compileSegment(input, zone, tomorrowMs, today.dateKey).ruleSet, zone, tomorrowMs, today))
-  const familyDays = [{ startMs: todayClock.dayStartMs, endMs: tomorrowMs }]
-  if (tomorrowMs < horizonEndMs) familyDays.push({ startMs: tomorrowMs, endMs: nextFamilyDayStartMs(tomorrowMs, zone) })
+  const familyDays = [{ startMs: todayClock.dayStartMs, endMs: nextFamilyDayStartMs(input.nowMs, zone) }]
+  // Each later family day the plan reaches, with its limits as they stand at its midnight.
+  for (let dayMs = familyDays[0].endMs; dayMs < horizonEndMs; dayMs = nextFamilyDayStartMs(dayMs, zone)) {
+    budgets.push(...budgetsOf(input, compileSegment(input, zone, dayMs, today.dateKey).ruleSet, zone, dayMs, today))
+    familyDays.push({ startMs: dayMs, endMs: nextFamilyDayStartMs(dayMs, zone) })
+  }
   const paused = segment.ruleSet.restrictionsPause
   const pause = paused && restrictionsPauseActiveAt(paused, input.nowMs) ? { untilMs: paused.untilMs } : null
   const rulesCount = segment.ruleSet.rules.length

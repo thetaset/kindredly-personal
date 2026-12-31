@@ -8,8 +8,17 @@ import {UserFeedRepo} from '@/db/user_feed.repo';
 import {DynObj} from '@/types';
 import {filterToFields} from '@/utils/parse_utils';
 import {ReactionRepo} from '@/db/reaction.repo';
+import type {
+  FeedPlace,
+  SharedLinksChangesRequest,
+  SharedLinksChangesResponse,
+} from 'tset-sharedlib/types/shared-links.types';
 
 class UserFeedService {
+  private static readonly SHARED_LINKS_PAGE_MAX = 100;
+  /** What a device keeps, and a few more. */
+  private static readonly SHARED_LINKS_IDS_MAX = 2100;
+
   private userFeed = new UserFeedRepo();
   private usersRepo = new UserRepo();
   private commentsRepo = new CommentRepo();
@@ -237,6 +246,81 @@ class UserFeedService {
     return await this._buildFeedListResponse(feedEntries, includeComments, true, false);
   }
 
+  /**
+   * What the person's own device needs to keep its list of links shared in posts (HAT-1539): each
+   * post's words and links, still encrypted, without its photos, files, comments or reactions.
+   *
+   * Nothing new is the usual answer, so it is one small query and a count. The count lets the device
+   * notice a post that was deleted, dismissed or taken back, which leaves nothing newer to send.
+   */
+  async listSharedLinkChanges(
+    ctx: RequestContext,
+    request: SharedLinksChangesRequest,
+  ): Promise<SharedLinksChangesResponse> {
+    await ctx.verifySelfOrAdmin(ctx.currentUserId);
+    const {after, before, feedIds, idsFrom, countFrom} = request || {};
+    const limit = Math.max(
+      1,
+      Math.min(UserFeedService.SHARED_LINKS_PAGE_MAX, Math.floor(Number(request?.limit)) || 50),
+    );
+
+    // Compared as the device compares them: to the millisecond, then by id, character by character.
+    const at = `date_trunc('milliseconds', user_feed."createdAt")`;
+    const id = `user_feed."_id" collate "C"`;
+    const place = (value: FeedPlace) => {
+      const time = this._toValidDate(value?.at);
+      if (!time || typeof value.feedId !== 'string') throw new Error('Not a place in a feed');
+      return [time, value.feedId];
+    };
+    const posts = () => this._feedQuery(ctx.currentUserId).where('user_feed.refType', 'post').whereNotNull('post._id');
+    const from = (value: FeedPlace) => posts().whereRaw(`(${at}, ${id}) >= (?, ?)`, place(value));
+
+    if (idsFrom) {
+      const rows = await from(idsFrom)
+        .orderByRaw(`${at} desc, ${id} desc`)
+        .limit(UserFeedService.SHARED_LINKS_IDS_MAX)
+        .select('user_feed._id as feedId');
+      return {posts: [], hasMore: false, feedIds: rows.map((row: any) => row.feedId)};
+    }
+
+    const query = posts();
+    if (Array.isArray(feedIds)) {
+      const wanted = feedIds.filter((id) => typeof id === 'string').slice(0, UserFeedService.SHARED_LINKS_PAGE_MAX);
+      query.whereIn('user_feed._id', wanted);
+    } else if (after) query.whereRaw(`(${at}, ${id}) > (?, ?)`, place(after));
+    else if (before) query.whereRaw(`(${at}, ${id}) < (?, ?)`, place(before));
+    const order = after ? 'asc' : 'desc';
+
+    const rows = await query
+      .orderByRaw(`${at} ${order}, ${id} ${order}`)
+      .limit(limit + 1)
+      .select(
+        'user_feed._id as feedId',
+        'user_feed.createdAt as at',
+        'post._id as postId',
+        'post.userId',
+        'post.data',
+        'post.attachedItems',
+        'post.encInfo',
+        'post.encrypted',
+        'user.username',
+        'user.displayedName',
+      );
+    const hasMore = rows.length > limit;
+
+    return {
+      posts: rows.slice(0, limit).map((row: any) => ({
+        ...row,
+        encrypted: row.encrypted === true,
+        attachedItems: (Array.isArray(row.attachedItems) ? row.attachedItems : []).filter(
+          (item: any) => item?.type === 'libItem' || item?.type === 'libItemBundle',
+        ),
+      })),
+      hasMore,
+      ...(countFrom ? {count: Number(((await from(countFrom).count().first()) as any)?.count || 0)} : {}),
+    };
+  }
+
   _feedQuery2(userId, refId) {
     return this.userFeed
       .query()
@@ -332,7 +416,7 @@ class UserFeedService {
     });
 
     if (feed.length > 0) {
-      await this.userFeed.updateWithId(feed[0]._id, {isDeleted: true});
+      for (const entry of feed) await this.userFeed.updateWithId(entry._id, {isDeleted: true});
     } else {
       throw new Error(`Post with id ${id} not found in user feed. Please check the id and try again.`);
     }
@@ -363,7 +447,8 @@ class UserFeedService {
     });
 
     if (feed.length > 0) {
-      const feedItem = feed[0];
+      // Someone taken off a post and put back before HAT-1538 has two rows; the live one is what they see.
+      const feedItem = feed.find((entry) => !entry.isDeleted) ?? feed[0];
       const origUnReadCommentIds = feedItem.info?.unReadCommentIds || [];
       const unReadCommentIds: Array<string> = [];
 
@@ -385,6 +470,28 @@ class UserFeedService {
     } else {
       throw new Error(`Post with id ${id} not found in user feed. Please check the id and try again.`);
     }
+  }
+
+  /**
+   * A post put in someone's feed. Someone taken off it earlier gets their own entry back, unread and
+   * on top: a second one left the first to be found by dismiss and mark-as-read. True when they had
+   * never had the post.
+   */
+  async addPost(ctx: RequestContext, targetUserId: string, postId: string): Promise<boolean> {
+    const existing = await this.userFeed.findMany({userId: targetUserId, refType: 'post', refId: postId});
+    if (existing.length === 0) {
+      await this.add(ctx, targetUserId, 'post', postId);
+      return true;
+    }
+
+    const now = new Date();
+    await this.userFeed.updateWithId(existing[0]._id, {
+      isDeleted: false,
+      isRead: targetUserId === ctx.currentUserId,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return false;
   }
 
   async add(ctx: RequestContext, targetUserId: string, refType: string, refId: string, info: any = null) {

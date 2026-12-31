@@ -30,6 +30,14 @@ export interface TrackDraftItemV1 {
   rounds?: number;
   /** The item's one-line summary, which the next item of a course is written from. */
   summary?: string;
+  /**
+   * The server's signature over the saved version's title and the track (HAT-1502), sent back when
+   * the item is checked again, so the AI's title is not read as the child's words.
+   */
+  signature?: string;
+  /** The same for the saved version's body, and for `summary`. */
+  itemSignature?: string;
+  summarySignature?: string;
 }
 
 /** One of the maker's sources as the draft names it: its text is the attached file `attachmentId`. */

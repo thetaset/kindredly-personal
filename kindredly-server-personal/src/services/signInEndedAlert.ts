@@ -112,21 +112,44 @@ export function adminCodeSignOutAlertCopy(childName: string): {title: string; bo
   };
 }
 
-const CODE_SIGNOUT_PREFIX = 'usess:codesignout:';
+/**
+ * One alert per child a day, whatever time the report names (HAT-1468, review finding 20). The time
+ * comes from the phone, so keying on it let a child send any number of alerts. A day is counted from
+ * the first alert, so two can never land minutes apart either side of midnight, and it needs no time
+ * zone. A second sign-out with the code the same day is not alerted again: the parents already know.
+ */
+const CODE_SIGNOUT_DAY_PREFIX = 'usess:codesignoutday:';
+const CODE_SIGNOUT_WINDOW_SEC = 24 * 60 * 60;
+
+/** The phone keeps its record for a month (`adminCodeSignOutRecord.ts`); a day more for its clock. */
+export const ADMIN_CODE_SIGNOUT_OLDEST_MS = 31 * 24 * 60 * 60 * 1000;
+/** A phone's clock can be a little ahead of the server's. */
+export const ADMIN_CODE_SIGNOUT_AHEAD_MS = 15 * 60 * 1000;
+
+/** Whether a reported sign-out time is one a phone could have recorded: not ahead, not too old. */
+export function adminCodeSignOutTimeAllowed(atMs: number, nowMs: number = Date.now()): boolean {
+  if (!Number.isFinite(atMs)) return false;
+  return atMs <= nowMs + ADMIN_CODE_SIGNOUT_AHEAD_MS && atMs >= nowMs - ADMIN_CODE_SIGNOUT_OLDEST_MS;
+}
 
 /**
  * SEC-7 step 8, R12: a child's phone signed out with the admin code tells the parents at its next
- * sign-in, with whoever signed in. One Device alert per sign-out; never for an adult.
+ * sign-in, with whoever signed in. At most one Device alert per child a day; never for an adult, and
+ * never for a time the phone could not have recorded.
  */
-export async function alertAdminCodeSignOut(input: {childUserId: string; atMs: number}): Promise<boolean> {
+export async function alertAdminCodeSignOut(
+  input: {childUserId: string; atMs: number},
+  nowMs: number = Date.now(),
+): Promise<boolean> {
+  if (!adminCodeSignOutTimeAllowed(input.atMs, nowMs)) return false;
   const child = await new UserRepo().findById(input.childUserId);
   if (!child?.accountId || child.deleted || !isChildSignIn(child)) return false;
 
   const store = getKeyValueStore();
   if (!store) return false;
-  const key = `${CODE_SIGNOUT_PREFIX}${input.childUserId}:${Math.trunc(input.atMs)}`;
+  const key = `${CODE_SIGNOUT_DAY_PREFIX}${input.childUserId}`;
   const count = await store.incr(key);
-  if (count === 1) await store.expire(key, ALERTED_TTL_SEC);
+  if (count === 1) await store.expire(key, CODE_SIGNOUT_WINDOW_SEC);
   if (count !== 1) return false;
 
   const copy = adminCodeSignOutAlertCopy(child.displayedName || child.username || '');

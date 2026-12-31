@@ -1529,6 +1529,12 @@ export interface ItemInfoView {
   collectionRelation?: ItemRelationView;
   /** Full relation data for all parent collections. Use this as source of truth. */
   collectionRelations?: ItemRelationView[];
+  /**
+   * For a collection, the collections it is in (HAT-1517, SPC-16). A field of its own, sent by a
+   * sync: `collectionRelations` stays empty for a collection, as apps from before this read it.
+   * Absent from a server from before this.
+   */
+  collectionParents?: ItemRelationView[];
   /** 
    * @deprecated Use collectionRelations instead. This field will be removed in a future version.
    * Array of parent collection IDs (derived from collectionRelations for backwards compatibility)

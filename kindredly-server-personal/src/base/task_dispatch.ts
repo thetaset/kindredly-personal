@@ -55,7 +55,9 @@ export const taskHandlers: Record<TaskRunnerJobTypes, TaskHandler> = {
 
   [TaskRunnerJobTypes.contentClassification]: async (data) => {
     const ExternalDataService = require('../services/external_data.service').default;
-    return await new ExternalDataService().contentClassification(ctxFor(data), data);
+    return await new ExternalDataService().contentClassification(ctxFor(data), data, {
+      forKindredly: data.forKindredly === true,
+    });
   },
 
   [TaskRunnerJobTypes.runDataRetention]: async () => {

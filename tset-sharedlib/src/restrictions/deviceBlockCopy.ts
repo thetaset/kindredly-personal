@@ -26,6 +26,9 @@
  */
 import { isDesktopPlatform } from './deviceAppIds';
 import { APP_CATEGORY_BY_ID } from '../kinds/appCategories';
+import { durationLabel, leftMinutes } from './usageRowWords';
+import { shieldString } from './deviceShieldStrings';
+import { blockHeadline } from '../engine/words';
 
 /** Why a rule is blocking. The device decides in these terms; every surface reads them. */
 export type DeviceBlockReason =
@@ -102,6 +105,8 @@ export type DeviceBlockCopyInput = {
   nowMs: number;
   /** The FAMILY's offset, never the machine's — a child can change the machine's. */
   tzOffsetMinutes: number;
+  /** The locale this device writes times in ("en-US" 7:00 PM, "en-GB" 19:00); absent, the runtime's own (UX-075). */
+  locale?: string | null;
   /** The winning rule's name, for a limit that covers a category rather than one app. */
   ruleName?: string | null;
   /** True when the winning rule is the child's overall allowance rather than a category. */
@@ -135,7 +140,8 @@ function appControlsPlace(appCategory: string | null | undefined): { label: stri
 }
 
 /**
- * "1h 20m left", "20m left", "under a minute left", "none left".
+ * "1h 20m left", "20m left", "1m left", "none left". Minutes round up, as on every other screen
+ * (`usageRowWords`, HAT-1469): 30 seconds is "1m left", the page's timer says "1 min left".
  *
  * The whole phrase, not a duration a caller appends "left" to — that is how you get "none left
  * left", and it is why this existed three times before it existed once. Two surfaces draw it: the
@@ -147,19 +153,23 @@ function appControlsPlace(appCategory: string | null | undefined): { label: stri
  * written to avoid, and it is the pattern kids most reliably game.
  */
 export function formatTimeLeftLine(ms: number): string {
-  if (!Number.isFinite(ms) || ms <= 0) return 'none left';
-  if (ms < 60_000) return 'under a minute left';
-  const totalMinutes = Math.floor(ms / 60_000);
-  const hours = Math.floor(totalMinutes / 60);
-  const minutes = totalMinutes % 60;
-  if (!hours) return `${minutes}m left`;
-  return minutes ? `${hours}h ${minutes}m left` : `${hours}h left`;
+  const minutes = leftMinutes(ms);
+  return minutes > 0 ? `${durationLabel(minutes)} left` : 'none left';
 }
 
-/** `HH:MM` in the family's timezone. */
-export function localClock(ms: number, tzOffsetMinutes: number): string {
-  const local = new Date(ms + tzOffsetMinutes * 60_000);
-  return `${String(local.getUTCHours()).padStart(2, '0')}:${String(local.getUTCMinutes()).padStart(2, '0')}`;
+/**
+ * A time of day in the family's timezone, written the way this device writes one: "7:00 PM" on a
+ * 12-hour clock, "19:00" on a 24-hour one (UX-075: the Mac said "Until 19:10." where the phone and
+ * the web said "7:10 PM"). `locale` absent is this runtime's own; `HH:MM` where it has no locale data.
+ */
+export function localClock(ms: number, tzOffsetMinutes: number, locale?: string | null): string {
+  const shifted = ms + tzOffsetMinutes * 60_000;
+  try {
+    return new Intl.DateTimeFormat(locale || undefined, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' }).format(shifted);
+  } catch {
+    const local = new Date(shifted);
+    return `${String(local.getUTCHours()).padStart(2, '0')}:${String(local.getUTCMinutes()).padStart(2, '0')}`;
+  }
 }
 
 function sameLocalDay(a: number, b: number, tzOffsetMinutes: number): boolean {
@@ -181,14 +191,14 @@ function timeSubject(input: DeviceBlockCopyInput, appLabel: string): string {
  * rule's name for a category, the app's own name when no rule covers it.
  */
 function untilSubject(input: DeviceBlockCopyInput, appLabel: string): string {
-  if (input.coversEverything) return 'screen time';
+  if (input.coversEverything) return shieldString('shield_screen_time');
   return input.ruleName || appLabel;
 }
 
 /** "Steam counts as Games." — why this app is under that limit. Nothing when the limit is the app's own. */
 function countsAsLine(input: DeviceBlockCopyInput, appLabel: string): string {
   if (input.coversEverything || !input.ruleName || input.ruleName === appLabel) return '';
-  return `${appLabel} counts as ${input.ruleName}.`;
+  return shieldString('shield_counts_as', appLabel, input.ruleName);
 }
 
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -204,16 +214,16 @@ function opensAfterTomorrow(input: DeviceBlockCopyInput): boolean {
   return input.unlockAtMs != null && daysUntilUnlock(input) > 1;
 }
 
-/** "Allowed again at 16:00.", "Allowed again tomorrow." or "Allowed again on Monday."; nothing without a time. */
+/** "Allowed again at 4:00 PM.", "Allowed again tomorrow." or "Allowed again on Monday."; nothing without a time. */
 function unlockLine(input: DeviceBlockCopyInput): string {
   if (input.unlockAtMs == null) return '';
   if (sameLocalDay(input.nowMs, input.unlockAtMs, input.tzOffsetMinutes)) {
-    return `Allowed again at ${localClock(input.unlockAtMs, input.tzOffsetMinutes)}.`;
+    return shieldString('shield_allowed_again_at', localClock(input.unlockAtMs, input.tzOffsetMinutes, input.locale));
   }
   if (opensAfterTomorrow(input)) {
-    return `Allowed again on ${weekdayOf(input.unlockAtMs, input.tzOffsetMinutes)}.`;
+    return shieldString('shield_allowed_again_on_day', weekdayOf(input.unlockAtMs, input.tzOffsetMinutes));
   }
-  return 'Allowed again tomorrow.';
+  return shieldString('shield_allowed_again_tomorrow');
 }
 
 function weekdayOf(ms: number, tzOffsetMinutes: number): string {
@@ -222,19 +232,19 @@ function weekdayOf(ms: number, tzOffsetMinutes: number): string {
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /**
- * "Until 07:00." today, "Until tomorrow at 07:00.", "Until Sunday at 18:00." within the week, and
- * "Until Sep 28 at 18:00." past it (a one-off can run 14 days). Nothing without a time.
+ * "Until 7:00 AM." today, "Until tomorrow at 7:00 AM.", "Until Sunday at 6:00 PM." within the week, and
+ * "Until Sep 28 at 6:00 PM." past it (a one-off can run 14 days), on this device's clock. Nothing without a time.
  */
 export function downtimeUntilSentence(input: DeviceBlockCopyInput): string {
   if (input.unlockAtMs == null) return '';
-  const clock = localClock(input.unlockAtMs, input.tzOffsetMinutes);
+  const clock = localClock(input.unlockAtMs, input.tzOffsetMinutes, input.locale);
   const day = (ms: number) => Math.floor((ms + input.tzOffsetMinutes * 60_000) / 86_400_000);
   const days = day(input.unlockAtMs) - day(input.nowMs);
-  if (days <= 0) return `Until ${clock}.`;
-  if (days === 1) return `Until tomorrow at ${clock}.`;
+  if (days <= 0) return shieldString('shield_family_downtime_until', clock);
+  if (days === 1) return shieldString('shield_family_downtime_until_tomorrow', clock);
   const local = new Date(input.unlockAtMs + input.tzOffsetMinutes * 60_000);
-  if (days < 7) return `Until ${WEEKDAY_NAMES[local.getUTCDay()]} at ${clock}.`;
-  return `Until ${MONTH_NAMES[local.getUTCMonth()]} ${local.getUTCDate()} at ${clock}.`;
+  if (days < 7) return shieldString('shield_family_downtime_until_day', WEEKDAY_NAMES[local.getUTCDay()], clock);
+  return shieldString('shield_family_downtime_until_day', `${MONTH_NAMES[local.getUTCMonth()]} ${local.getUTCDate()}`, clock);
 }
 
 /** "this computer" or "this phone" — the one place that decides, so no surface can say the wrong one. */
@@ -260,7 +270,9 @@ export function deviceBlockCopy(input: DeviceBlockCopyInput): DeviceBlockCopy {
   // `coversEverything` means the winning rule is the child's overall allowance. Its stored name is
   // the internal "All Content" — fine in a parent's settings list, wrong on the one screen whose
   // whole job is explaining to a kid why their computer stopped.
-  const subject = input.coversEverything ? 'your screen time' : input.ruleName || 'this';
+  const subject = input.coversEverything
+    ? shieldString('shield_outside_hours_your_screen_time')
+    : input.ruleName || shieldString('shield_outside_hours_this');
   const opens = unlockLine(input);
 
   switch (input.reason) {
@@ -269,23 +281,26 @@ export function deviceBlockCopy(input: DeviceBlockCopyInput): DeviceBlockCopy {
       const note = (input.note || '').trim();
       const until = downtimeUntilSentence(input);
       return {
-        headline: 'Family Downtime',
-        detail: [until, note || 'Screens are off for the whole family right now.'].filter(Boolean).join(' '),
+        headline: blockHeadline('family-downtime'),
+        detail: [until, note || shieldString('shield_family_downtime_detail')].filter(Boolean).join(' '),
       };
     }
     case 'app-blocked': {
       // Checked first on purpose: "your time is used up" would be a lie for an app with no budget.
       // Names the setting (HAT-1348): "turned off" alone sent an admin looking in Browser lockdown.
+      // Another browser off under the Browsers setting, on a phone: say where to browse instead. A
+      // computer has no Kindredly browser, so it keeps the App controls line.
+      if (input.appCategory === 'browsers' && input.platform && !isDesktopPlatform(input.platform)) {
+        return { headline: shieldString('shield_app_blocked', appLabel), detail: shieldString('shield_app_blocked_browsers_detail') };
+      }
       const { label } = appControlsPlace(input.appCategory);
       return {
-        headline: `${appLabel} is turned off`,
-        detail: label
-          ? `A parent turned off ${label} in App controls. Ask them if you need it.`
-          : 'A parent turned this app off in App controls. Ask them if you need it.',
+        headline: shieldString('shield_app_blocked', appLabel),
+        detail: label ? shieldString('shield_app_blocked_category_detail', label) : shieldString('shield_app_blocked_detail'),
       };
     }
     case 'new-app':
-      return { headline: `${appLabel} is new`, detail: 'New apps open once a parent allows them. Ask them if you need it.' };
+      return { headline: shieldString('shield_new_app', appLabel), detail: shieldString('shield_new_app_detail') };
     case 'browser-unprotected': {
       // The one block here with a fix behind it, so it says the fix instead of "ask a parent".
       // Names the browser, because a child who has three of them needs to know this is about the
@@ -306,46 +321,53 @@ export function deviceBlockCopy(input: DeviceBlockCopyInput): DeviceBlockCopy {
     }
     case 'earn-access':
       // No time to give: it opens when the steps are done, and only Kindredly can show those.
-      return { headline: 'Finish what comes first', detail: "Open Kindredly to see what's left." };
+      return { headline: blockHeadline('earn-access', appLabel ? { what: appLabel } : null), detail: shieldString('shield_earn_access_detail') };
     case 'block-all':
-      return { headline: `${appLabel} is off for now`, detail: [opens, 'A parent turned off apps like this one.'].filter(Boolean).join(' ') };
+      return {
+        headline: shieldString('shield_block_all', appLabel),
+        detail: [opens, shieldString('shield_block_all_detail')].filter(Boolean).join(' '),
+      };
     case 'checkin':
-      return { headline: 'Daily Check-in first', detail: 'A parent checks you in for today. Ask them.' };
+      return { headline: blockHeadline('checkin'), detail: shieldString('shield_checkin_detail') };
     case 'checkin-self':
-      return { headline: 'Daily Check-in first', detail: 'Check in on Kindredly, then this opens.' };
+      return { headline: blockHeadline('checkin'), detail: shieldString('shield_checkin_self_detail') };
     // A time block's headline is one sentence that names the limit and until when (HAT-979, HAT-1403);
     // the detail says why this app is under it.
     case 'always-blocked':
       return {
-        headline: input.ruleName && !input.coversEverything ? `No ${input.ruleName} today` : `${appLabel} is off today`,
-        detail: [countsAsLine(input, appLabel), 'A parent set no time for this today.'].filter(Boolean).join(' '),
+        headline: input.ruleName && !input.coversEverything
+          ? shieldString('shield_none_today', input.ruleName)
+          : shieldString('shield_off_today', appLabel),
+        detail: [countsAsLine(input, appLabel), shieldString('shield_no_time_today_detail')].filter(Boolean).join(' '),
       };
     case 'outside-schedule': {
       const name = untilSubject(input, appLabel);
       const counts = countsAsLine(input, appLabel);
       if (input.unlockAtMs == null) {
-        return { headline: `${appLabel} isn't available right now`, detail: counts || `This is outside the hours set for ${subject}.` };
+        return { headline: shieldString('shield_not_available', appLabel), detail: counts || shieldString('shield_outside_hours_for', subject) };
       }
-      // "No screen time until 07:00 tomorrow", never "opens" (HAT-1403).
-      const clock = localClock(input.unlockAtMs, input.tzOffsetMinutes);
+      // "No screen time until 7:00 AM tomorrow", never "opens" (HAT-1403).
+      const clock = localClock(input.unlockAtMs, input.tzOffsetMinutes, input.locale);
       const days = daysUntilUnlock(input);
       const headline =
         days <= 0
-          ? `No ${name} until ${clock}`
+          ? shieldString('shield_until_headline', name, clock)
           : days === 1
-            ? `No ${name} until ${clock} tomorrow`
-            : `No ${name} until ${weekdayOf(input.unlockAtMs, input.tzOffsetMinutes)}`;
-      return { headline, detail: counts || (input.coversEverything ? 'It is outside your screen time hours.' : '') };
+            ? shieldString('shield_until_tomorrow_headline', name, clock)
+            : shieldString('shield_until_headline', name, weekdayOf(input.unlockAtMs, input.tzOffsetMinutes));
+      return { headline, detail: counts || (input.coversEverything ? shieldString('shield_outside_hours_overall') : '') };
     }
     case 'budget-exhausted': {
-      const when = opensAfterTomorrow(input) ? 'this week' : 'today';
+      const week = opensAfterTomorrow(input);
       return {
-        headline: input.coversEverything ? `No screen time left ${when}` : `No ${timeSubject(input, appLabel)} time left ${when}`,
-        detail: [countsAsLine(input, appLabel), opens || 'It comes back tomorrow.'].filter(Boolean).join(' '),
+        headline: input.coversEverything
+          ? shieldString(week ? 'shield_none_left_overall_week' : 'shield_none_left_overall')
+          : shieldString(week ? 'shield_none_left_week' : 'shield_none_left', timeSubject(input, appLabel)),
+        detail: [countsAsLine(input, appLabel), opens || shieldString('shield_comes_back_tomorrow')].filter(Boolean).join(' '),
       };
     }
     default:
-      return { headline: `${appLabel} isn't available right now`, detail: opens };
+      return { headline: shieldString('shield_not_available', appLabel), detail: opens };
   }
 }
 

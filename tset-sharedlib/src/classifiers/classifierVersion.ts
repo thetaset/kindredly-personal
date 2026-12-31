@@ -112,6 +112,37 @@ export const DEFAULT_TOPIC_SETTINGS: ClassifierTopicSettings = {minSimilarity: 0
 export const MAX_TOPICS_PER_PAGE = 5;
 export const MAX_TOPIC_EXTRA_TEXT = 400;
 
+/**
+ * A trained page reader (CLS-32): a logistic regression over the page's vector and its hashed words
+ * (`scripts/train_readers.py`, `logreg_vec_words`). Where a version carries one, it decides the
+ * Category in place of the example sentences on pages no site or YouTube list answers and the entity
+ * rules didn't decide; those still win. An app that can't read its `features`, or whose page vector
+ * another text model made, keeps the example sentences.
+ */
+export type ClassifierPageReader = {
+  kind: 'logreg';
+  /** How a page becomes input (`pageWords.ts`): the vector's length and the words' slots follow from it. */
+  features: string;
+  /**
+   * The text model whose page vector it reads (`train_readers.py --reader-meta`); it must be the
+   * version's. The app reads only that model's vectors, never another model's or a fallback's.
+   */
+  textModel: string;
+  /** Hashed word slots after the page vector. */
+  wordSlots: number;
+  classes: EduValue[];
+  /** One row per class: the page vector's weights, then the words'. */
+  weights: number[][];
+  biases: number[];
+  /** Below this probability the reader gives no answer and the example sentences decide. */
+  minScore?: number;
+  /** Where its training came from: run, pages, date. */
+  trainedOn: string;
+};
+
+/** The longest page vector a reader may expect, and the most word slots: bounds a version's size. */
+export const MAX_READER_INPUTS = 1024 + 16384;
+
 export type ClassifierVersion = {
   schema: number;
   id: string;
@@ -132,6 +163,8 @@ export type ClassifierVersion = {
   youtubeChannels?: ClassifierYouTubeChannel[];
   /** Optional (CLS-23): YouTube's own categories and the Category each gives a video. */
   youtubeGenres?: ClassifierYouTubeGenre[];
+  /** Optional (CLS-32): a trained page reader in place of the example sentences. */
+  pageReader?: ClassifierPageReader;
 };
 
 /**
@@ -139,7 +172,7 @@ export type ClassifierVersion = {
  * server copies only these, so a field missing here is dropped from every saved version: the
  * YouTube channels and categories were, from CLS-22 until 2026-11-30.
  */
-export const OPTIONAL_VERSION_FIELDS = ['topics', 'youtubeChannels', 'youtubeGenres'] as const;
+export const OPTIONAL_VERSION_FIELDS = ['topics', 'youtubeChannels', 'youtubeGenres', 'pageReader'] as const;
 
 type OptionalVersionField = {
   // `{}` fits a property only when it is optional, with or without strict null checks.
@@ -320,7 +353,33 @@ export function checkClassifierVersion(value: unknown): {ok: true; version: Clas
       if (!ok) return fail(`YouTube category ${String(rule?.genre ?? '')}: needs a name and a Category`);
     }
   }
+  if (v.pageReader !== undefined) {
+    const problem = pageReaderProblem(v.pageReader, v.textModel);
+    if (problem) return fail(`page reader: ${problem}`);
+  }
   return {ok: true, version: v as ClassifierVersion};
+}
+
+function pageReaderProblem(reader: unknown, textModel: string): string | null {
+  const r = reader as Partial<ClassifierPageReader> | null;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return 'not an object';
+  if (r.kind !== 'logreg') return `kind ${String(r.kind)}`;
+  if (typeof r.features !== 'string' || !r.features) return 'no feature version';
+  if (r.textModel !== textModel) return `reads ${String(r.textModel)}, the version's text model is ${textModel}`;
+  if (!Number.isInteger(r.wordSlots) || (r.wordSlots as number) < 0) return 'wordSlots must be a whole number';
+  if (!Array.isArray(r.classes) || r.classes.length < 2 || !r.classes.every((c) => EDU_VALUES.has(c))) return 'classes must be Categories';
+  if (!Array.isArray(r.weights) || r.weights.length !== r.classes.length) return 'one row of weights per class';
+  const width = r.weights[0]?.length ?? 0;
+  if (width <= (r.wordSlots as number) || width > MAX_READER_INPUTS) return `rows of ${width} weights`;
+  for (const row of r.weights) {
+    if (!Array.isArray(row) || row.length !== width || !row.every((w) => typeof w === 'number' && Number.isFinite(w))) {
+      return 'every row the same length, numbers only';
+    }
+  }
+  if (!Array.isArray(r.biases) || r.biases.length !== r.classes.length || !r.biases.every(Number.isFinite)) return 'one bias per class';
+  if (r.minScore !== undefined && !isFraction(r.minScore)) return 'minScore must be between 0 and 1';
+  if (typeof r.trainedOn !== 'string') return 'trainedOn must say where it was trained';
+  return null;
 }
 
 function topicSettingsProblem(topics: unknown): string | null {

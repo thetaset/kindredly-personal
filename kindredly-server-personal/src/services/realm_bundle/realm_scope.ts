@@ -102,6 +102,7 @@ export const REALM_TABLE_SCOPES: Readonly<Record<string, RealmTableRule>> = {
   curation_review_signoff: {scope: 'host', note: "Each curator's answers to a catalog review; no per-user data"},
   published_action_log: {scope: 'host', note: 'What curators did to public catalog rows; no per-user data'},
   published_check: {scope: 'host', note: "The catalog monitor's last read of public catalog pages; no per-user data"},
+  website_visit_day: {scope: 'host', note: 'Visits to the public website counted by day; no per-user data'},
   user_public: {scope: 'host', note: 'Public profile projection, keyed on its own id'},
   external_meta_cache: {scope: 'host', note: 'TTL metadata cache, no owner'},
   source_reputation: {scope: 'host', note: 'Domain trust data, seeded from the app'},

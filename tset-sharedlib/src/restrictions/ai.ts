@@ -82,9 +82,20 @@ export function isHelperAiUrl(url: string | null | undefined): boolean {
   return !!url && url.includes(HELPER_LIMIT_URL_PATTERN)
 }
 
-/** Whether an address is on a listed AI site, or is Helper AI. */
+/**
+ * The in-app usage marker for time with Kinbot (`useInAppUsageTracker`, HAT-1445), so it counts
+ * toward the AI limit as Helper AI does. Kinbot's page has no address of this form outside the app.
+ */
+export const KINBOT_MARKER_URL = 'https://kindredly.ai/kinbot'
+
+/** Whether an address is Kinbot's usage marker. */
+export function isKinbotUrl(url: string | null | undefined): boolean {
+  return !!url && url.includes('kindredly.ai/kinbot')
+}
+
+/** Whether an address is on a listed AI site, or is Helper AI or Kinbot. */
 export function isAiUrl(url: string | null | undefined): boolean {
-  return isHelperAiUrl(url) || aiSiteForHost(hostOf(url)) !== null
+  return isHelperAiUrl(url) || isKinbotUrl(url) || aiSiteForHost(hostOf(url)) !== null
 }
 
 /** Whether an app, by its rule id, is a listed AI app. */

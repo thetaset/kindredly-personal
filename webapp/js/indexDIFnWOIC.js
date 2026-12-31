@@ -1,0 +1,1 @@
+import{e as t}from"./epubBJRqKxfK.js";import{B as p,C as i,E as m,L as n,R as u}from"./epubBJRqKxfK.js";import"./cjs-helpersC4iS2aBk.js";import"./_commonjs-dynamic-modulesTDtrdbi3.js";export{p as Book,i as Contents,m as EpubCFI,n as Layout,u as Rendition,t as default};

@@ -84,6 +84,8 @@ export interface TrackSourceSummary {
   kind: string;
   /** The headings a dropped-in source was walked by. */
   sections?: string[];
+  /** The server's signature over this source as the plan listed it: sent back with it, it is not checked as the maker's words. */
+  signature?: string;
 }
 
 export interface TrackSyllabusSection {
@@ -106,6 +108,15 @@ export interface TrackSyllabusItem {
   imageQuery?: string;
   /** The section this item starts or falls under. */
   sectionKey?: string;
+  /**
+   * The server's signature over this item's title and the track it was planned in (HAT-1502). Sent
+   * back with the item, it tells the server the plan is its own words, not the maker's, so a child's
+   * plan about a hard subject is not refused as if they wrote it. Absent from older servers; an edit
+   * to the title or the track no longer matches it, and the server then checks them as typed.
+   */
+  signature?: string;
+  /** The same for the item's other words (where in the source, its angle, the picture to look for). */
+  wordsSignature?: string;
 }
 
 export interface TrackSyllabusResponse {
@@ -164,6 +175,18 @@ export interface TrackContext {
   subject?: string;
 }
 
+/**
+ * The item before, for a course's recap line. `signature` is the one that came with its title and
+ * `summarySignature` the one that came with its summary: words without the server's signature are
+ * checked as the maker's.
+ */
+export interface TrackPreviousItem {
+  title: string;
+  summary?: string;
+  signature?: string;
+  summarySignature?: string;
+}
+
 export interface TrackWriteItemRequest {
   track: TrackContext;
   item: TrackSyllabusItem;
@@ -174,7 +197,7 @@ export interface TrackWriteItemRequest {
   position: number;
   total: number;
   /** The item before, for a course's recap line. */
-  previous?: { title: string; summary?: string };
+  previous?: TrackPreviousItem;
   /** Copy an image for a Page or a Visual (default true for those kinds). */
   withImage?: boolean;
   model?: string;
@@ -184,8 +207,14 @@ export interface TrackWriteItemRequest {
 export interface TrackWriteItemResponse {
   title: string;
   item: TrackItemV1;
+  /** The server's signature over `title` and the request's track, when the request's item was signed (HAT-1502). */
+  signature?: string;
+  /** The server's signature over `item`, sent back as `itemSignature` when the item is improved. */
+  itemSignature?: string;
   /** One sentence: what the reader now understands. The next course item's recap picks up from it. */
   summary?: string;
+  /** The server's signature over `summary`, sent back in the next item's `previous`. */
+  summarySignature?: string;
   /** The copied image's bytes as a data URL; the client saves it with the item. */
   imageData?: string;
   validation: TrackItemValidation;
@@ -196,8 +225,12 @@ export interface TrackImproveRequest {
   track: TrackContext;
   title: string;
   item: TrackItemV1;
+  /** The signature that came with `title` (HAT-1502): from writing the item, or from an earlier improve. */
+  signature?: string;
+  /** The signature that came with `item`. Without it, or after an edit, the body is checked as the maker's words. */
+  itemSignature?: string;
   position: number;
-  previous?: { title: string; summary?: string };
+  previous?: TrackPreviousItem;
   /** The source text the item was written from; fetched again from its first source when absent. */
   sourceText?: string;
   /** Score only; no rewrite. */
@@ -207,10 +240,13 @@ export interface TrackImproveRequest {
 }
 
 export interface TrackImproveResponse {
-  /** As it came in. */
-  before: { title: string; item: TrackItemV1 };
+  /**
+   * As it came in. Each version carries the server's signature over its title and the track when the
+   * request's own title was signed (HAT-1502), for the next improve of whichever is kept.
+   */
+  before: { title: string; item: TrackItemV1; signature?: string; itemSignature?: string };
   /** The best-scoring version after the rewrite rounds; the same as `before` when nothing was below 4 or no rewrite beat it. */
-  after: { title: string; item: TrackItemV1 };
+  after: { title: string; item: TrackItemV1; signature?: string; itemSignature?: string };
   /** The kept version's scores: the best-scoring of the item and its rewrites. */
   scores: Partial<Record<TrackCriterion, number>>;
   /** The item's scores as it came in, when it was rewritten. */

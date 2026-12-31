@@ -72,6 +72,27 @@ export function accessControlSettingsChanges(
   return patch;
 }
 
+/**
+ * A saved Block all closes Everything (HAT-1578) only when the save that turned it on said so. An app
+ * from before Everything does not know `restrictAllEverything`, and an earlier Everything that ran
+ * out leaves it on, so that app's Block all closed Task-Related apps and Kindredly too (CRF-8).
+ *
+ * A new `restrictAllTimeStamp` is what says a save turned Block all on: every app writes one, and
+ * Kinbot's Undo, which puts an earlier block back, does not. `patch` is what the save changed, when
+ * it sent one. Without one the save is a whole object from an app older still, which carries every
+ * field it read, `restrictAllEverything` included.
+ */
+export function withoutLeftOverEverything(
+  before: Record<string, unknown> | null | undefined,
+  after: Record<string, unknown>,
+  patch: AccessControlSettingsPatch | null,
+): Record<string, unknown> {
+  if (after.restrictAllEverything !== true || after.restrictAll !== true) return after;
+  if (after.restrictAllTimeStamp === before?.restrictAllTimeStamp) return after;
+  if (patch && (patch.restrictAll !== true || 'restrictAllEverything' in patch)) return after;
+  return {...after, restrictAllEverything: false};
+}
+
 export function isAccessControlSettingsPatch(value: unknown): value is AccessControlSettingsPatch {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }

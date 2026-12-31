@@ -32,6 +32,16 @@ export function isPostCopyItemId(itemId: unknown): boolean {
   return typeof itemId === 'string' && itemId.startsWith('item_pc_');
 }
 
+/**
+ * The id of an adult's own copy of a link another member of their family shared (HAT-1538). It comes
+ * from the person and the shared item, so two devices, two posts of the same link and the Not in
+ * library page all reach the one copy.
+ */
+export function familyCopyItemId(userId: string, itemId: string): string {
+  const text = `family\u0000${userId}\u0000${itemId}`;
+  return `item_fc_${cyrb53(text, 1)}${cyrb53(text, 2)}`;
+}
+
 /** The id of `userId`'s copy of the attachment `key` in post `postId`. */
 export function postCopyItemId(userId: string, postId: string, key: string): string {
   const text = `${userId}\u0000${postId}\u0000${key}`;

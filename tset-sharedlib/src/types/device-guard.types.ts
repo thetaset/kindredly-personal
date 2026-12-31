@@ -174,9 +174,10 @@ export interface DeviceAppPolicyEntry {
 /**
  * The Browsers setting (HAT-1348): where a child may browse, the same on every device. `any`: nothing
  * is closed. `withKindredly`: only where Kindredly filters — a phone blocks every other browser, a
- * computer closes a browser with no Kindredly in it. `lockedDown`: that, and Browser lockdown on each
- * computer (Kindredly forced into every browser, no private windows), which is turned on at the
- * computer. Absent: `withKindredly` for a child, `any` for an admin's own policy.
+ * computer closes a browser with no Kindredly in it. `lockedDown`: read as `withKindredly`. It was a
+ * third choice that asked for Browser lockdown, which every child's computer now gets (CHP-3); App
+ * controls no longer writes it, and older apps still can. Absent: `withKindredly` for a child, `any`
+ * for an admin's own policy.
  */
 export type DeviceBrowsersLevel = 'any' | 'withKindredly' | 'lockedDown';
 
@@ -284,6 +285,8 @@ export type DeviceTamperKind =
    * Linux desktop: the root guard saw someone working to keep the Companion from coming back — its
    * restart file deleted while the account is supervised, or a process posing as the Companion
    * (CMP-48). The guard keeps restarting it regardless, so this too is a report, not an outage.
+   * Mac and Windows: the Companion's start-up (the launch agent, the login item) removed or turned
+   * off, which the Companion put back at its next start (CHP-18).
    */
   | 'companionTampered'
   /**
@@ -296,6 +299,29 @@ export type DeviceTamperKind =
    * one with no signature under this computer's key (CMP-69). Up to 30 minutes, then it came back.
    */
   | 'stayDownForged'
+  /**
+   * Linux desktop: Browser lockdown was removed while an account on the computer is linked to a
+   * child, and the root service put it back (CHP-18). While it was gone, private windows and other
+   * extensions worked there again.
+   */
+  | 'browserRulesRemoved'
+  /**
+   * Linux desktop: today's app time (app-sessions.jsonl) was deleted from the child's folder
+   * (CHP-8). The limits still count it, from the root service's copy of the Companion's last report.
+   */
+  | 'usageRemoved'
+  /**
+   * Linux desktop: the Companion was found running a library the child's account could have written
+   * (CHP-13). The root service stopped it and started one without the library.
+   */
+  | 'companionCodeAdded'
+  /**
+   * Kindredly on the same device saw the Companion gone (CHP-18): on a computer, the browser's
+   * launcher found its program deleted from where it was installed, twice at least 10 minutes
+   * apart; on Android, Kindredly found Kindredly Companion uninstalled. Added by the server while
+   * checking, never sent by a device, so no page shows it: email only.
+   */
+  | 'companionRemoved'
   /**
    * iPhone: Screen Time access given on the iPhone itself (`.individual`) was turned off in Settings,
    * so iOS lifted every shield and stopped counting (IOSC-13). Seen the next time the Companion runs.
@@ -368,6 +394,12 @@ export interface DeviceGuardStatus {
    * in Settings; "off" (IOSC-5, IOSC-13).
    */
   screenTimeAccess?: 'child' | 'individual' | 'off';
+  /**
+   * iPhone only: when the Companion's extension last found its plan run out (HAT-1468 #26). The plan
+   * covers a week, and only the Companion running plans again, so nothing changed on the iPhone from
+   * then until it ran. Absent: it never has.
+   */
+  planRanOutAt?: number;
   /** Desktop only: a friendly host name for the Devices list ("Brandyn's MacBook"). */
   deviceLabel?: string;
   /** Desktop only: registered to start at login (removing it is the obvious tamper vector). */
@@ -403,21 +435,34 @@ export interface DeviceGuardStatus {
   /**
    * How the device notices the app in front: OS events, or polling at an interval. `running` is a
    * Linux desktop that hides the app in front (GNOME or KDE on Wayland): blocked apps are closed
-   * whenever they run, and no app time is counted.
+   * whenever they run, and no app time is counted. `steps` is an iPhone, which iOS tells nothing about
+   * the app in front: it counts app time in 15-minute steps per group, and for every app once All Apps
+   * & Categories is picked on it (IOSC-11). iPhone Companions from before `steps` send `running`.
    */
-  detection?: { kind: 'events' | 'poll' | 'running'; intervalMs?: number };
+  detection?: { kind: 'events' | 'poll' | 'running' | 'steps'; intervalMs?: number };
   /**
    * Linux computers: the account the Companion runs in is an administrator, so whoever uses it can
    * use sudo, and sudo stops and removes the Companion. Sent only while linked to a child (HAT-198).
-   * Absent: not known, or not a child's computer.
+   * Absent: not known, or not a child's computer. Read `accountAdmin` first where it is sent.
    */
   accountIsAdmin?: boolean;
   /**
+   * Computers linked to a child, on every system: whether the account the Companion runs in is an
+   * administrator, which can remove the Companion, and `only` when it is the computer's only one, so
+   * it can't be made standard (CHP-1). Absent: an older build, not known, or not a child's computer.
+   */
+  accountAdmin?: 'only' | 'yes' | 'no';
+  /**
    * Computers: Browser lockdown over the browsers installed here (HAT-1348), so App controls can say
-   * which computers still need it under Locked down. `off` also covers a computer nobody linked yet.
+   * which of a child's computers still need it. `off` also covers a computer nobody linked yet.
    * Absent: an older build, or nothing to lock down (no supported browser).
    */
   browserLockdown?: 'on' | 'partial' | 'off';
+  /**
+   * A child's computer linked before Browser lockdown turned on by itself: when it did (decision 12).
+   * The guardian's device row says so for two weeks. Absent: turned on at linking, or not by itself.
+   */
+  lockdownTurnedOnAtMs?: number;
   /** The device's timezone differs from the family's (D3). Schedules still follow the family's. */
   timeZoneMismatch?: boolean;
   /** The device clock is far from the server's, which a child can do to slide a schedule. */
@@ -686,6 +731,12 @@ export interface CompiledDeviceRuleSet {
    */
   restrictionsPause?: { untilMs: number };
   /**
+   * How long before a time limit or its allowed hours run out the child is warned: the parent's
+   * "Running out of time reminder", 10 minutes unless changed (HAT-737, finding 3). Absent from an
+   * older compile, which a device reads as its own 2 minutes, as before.
+   */
+  runningOutWarnMs?: number;
+  /**
    * Earn access (HAT-836), with the apps each rule's holds cover on this device, expanded as a 0-minute
    * limit on the same condition is (`compileEarnAccess`). Below the floor, a guardian's grant, Family
    * Downtime, the pause, an app block and Always allowed, such an app is blocked with reason
@@ -714,8 +765,12 @@ export interface CompiledDeviceRuleSet {
    * founder's call (2026-11-23): Kindredly's own apps are left to handle themselves, and a task app
    * stays open. Below the floor and a guardian's grant, above everything else, as the browser checks
    * it before Always allowed. Absent while it is off, so every other ruleset is unchanged.
+   *
+   * `everything` (HAT-1578, the founder's call 2026-12-28): a guardian chose Everything, so `appIds` is
+   * every app in the catalog, Task-Related ones too; on a computer a browser with Kindredly in it is
+   * left to Kindredly, which closes every page in it. Absent for the ordinary Block all.
    */
-  blockAll?: { untilMs: number; appIds: string[] };
+  blockAll?: { untilMs: number; appIds: string[]; everything?: boolean };
   /**
    * The Daily Check-in (CMP-117, MAC-15), while it can block: on and not in reminder mode. Until
    * `releasedUntilMs` (0 when today's is not done), `appIds` are blocked: every app a time limit
@@ -797,8 +852,12 @@ export interface DeviceSettings {
     disableRestrictionsExpires?: number;
     restrictAll?: boolean;
     restrictAllExpires?: number;
+    /** HAT-1578: Block all closes every app, Task-Related ones too. A device that predates it ignores it. */
+    restrictAllEverything?: boolean;
     usageLimitInterventionMode?: InterventionMode;
     defaultInterventionMode?: InterventionMode;
+    /** The parent's "Running out of time reminder", in minutes (HAT-737, finding 3): `runningOutReminderMinutes`. */
+    usageStatusIndicatorThresholdMin?: number;
     /** Earn access rules and when each was last opened (HAT-836). The device works out which hold. */
     earnAccessSettings?: EarnAccessSettings;
     earnAccessOpenings?: EarnAccessOpenings;
@@ -897,6 +956,8 @@ export interface DeviceSettingsCurrentResponse {
  * Rows, under `refType: 'device-guard'`, `refId: USAGE_REF_ID`, owned by the child:
  * - `report/<deviceId>`: `{report: SealedUsageBlob, receivedAtMs}`, written only by
  *   `/companion/usage/sync` with that device's token.
+ * - `report/web_<clientId>`: a browser's own web time (DCP-9, HAT-1469), written by the same route
+ *   from the child's signed-in browser. Devices add it as they add another device's.
  * - `deviceKey/<deviceId>`: the usage key's raw bytes sealed with that device's own data key, written
  *   by a Kindredly app (unencrypted row; the blob is the encryption).
  * - `childKey/child`: a `ChildUsageKeyRecord`, encrypted for the child like any ref_state row.
@@ -906,6 +967,17 @@ export const USAGE_REPORT_STATE = 'report';
 export const USAGE_DEVICE_KEY_STATE = 'deviceKey';
 export const USAGE_CHILD_KEY_STATE = 'childKey';
 export const USAGE_CHILD_KEY_SUBKEY = 'child';
+/**
+ * A browser's report is filed as `web_<clientId>` (DCP-9), so it never takes a device's place. The
+ * Usage page leaves these out of its count: it reads the browsers' pages from the activity log.
+ */
+export const WEB_REPORTER_PREFIX = 'web_';
+/**
+ * A device's uploaded sessions carry `clientId` `cmp_<deviceId>`: the Companion, Guard and the iPhone
+ * send it as `tsclientid` (`apiClient.ts`, `ApiClient.kt`, `CompanionAPI.swift`), and the server keeps
+ * it on the row. Its report is filed under the same `deviceId`, so this joins the two.
+ */
+export const DEVICE_CLIENT_ID_PREFIX = 'cmp_';
 
 /** AES-256-GCM: a 12-byte `iv` and `data` as ciphertext followed by the 16-byte tag, both standard base64. */
 export interface SealedUsageBlob {
@@ -917,13 +989,20 @@ export interface SealedUsageBlob {
 
 /**
  * What a sealed report opens to: the device's own app time per limit id, on the family's day and
- * week (`familyClock`). Never web time or other devices' time, so nothing is counted twice.
+ * week (`familyClock`); from a browser (DCP-9), its own web time per limit, each limit's own before
+ * any it shares, as the usage seed carries it. Never another's time, so nothing is counted twice.
  */
 export interface DeviceUsageReport {
   dateKey: string;
   perRuleUsedMs: Record<string, number>;
   weekKey?: string;
   perRuleWeekUsedMs?: Record<string, number>;
+  /**
+   * What the sender is called, for "Includes 25m on Phone" on another device's My time (DCP-28): a
+   * device's name as Kindredly's Devices page gives it (its label, or "Phone"), a browser's name
+   * ("Chrome"). Sealed with the rest, so the server never reads it; absent from one built before.
+   */
+  name?: string;
 }
 
 export interface OtherDeviceUsageReport {
@@ -948,6 +1027,12 @@ export interface DeviceUsageSyncResponse {
   usageKey?: SealedUsageBlob;
   /** The child's other devices' latest reports, newest first. */
   others: OtherDeviceUsageReport[];
+  /**
+   * This device's own report as the server holds it (CHP-8), read by its id: what it already told the
+   * other devices today, so it never reports less after its own record of the day was deleted.
+   * Absent until it has sent one, and from a server built before.
+   */
+  own?: {receivedAtMs: number; report: SealedUsageBlob};
 }
 
 /** The child's usage key, held in the child's encrypted `childKey/child` row. */

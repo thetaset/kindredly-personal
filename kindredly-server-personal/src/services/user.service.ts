@@ -26,7 +26,7 @@ import {UserPublicRepo} from '@/db/user_public.repo';
 import {UserShowcaseRepo} from '@/db/user_showcase.repo';
 import {PublishedRepo} from '@/db/published.repo';
 import User from 'tset-sharedlib/schemas/public/User';
-import {MAIN_EMAIL_TEMPLATE} from '@/templates/email.templates';
+import {emailBody, MAIN_EMAIL_TEMPLATE} from '@/templates/email.templates';
 import {getUserProfileInfo, prepUserForTransport, removeSensitiveInfoFromUser} from '@/utils/auth_utils';
 import {checkUserName} from '@/utils/user.utils';
 import {
@@ -71,6 +71,7 @@ import {
 import {
   applyAccessControlSettingsPatch,
   isAccessControlSettingsPatch,
+  withoutLeftOverEverything,
 } from 'tset-sharedlib/restrictions/accessControlSettingsPatch';
 import {normalizeAppGrants} from 'tset-sharedlib/restrictions/appGrants';
 import type {AccessControlSettings, CheckpointRelease} from 'tset-sharedlib/types';
@@ -158,7 +159,15 @@ class UserService {
 
     prepUserForTransport(user);
 
-    return removeSensitiveInfoFromUser(user);
+    // SYNC-6 for someone else in the family (HAT-1570). A guardian's device keeps its own copy of a
+    // child's library and checks that copy against this revision, as it does its own. Without it the
+    // device compared `updatedAt`, which no longer moves when a library changes, so a site added for
+    // the child never reached the copy, and every check the guardian's device made for the child read
+    // the library as it was. An older client ignores the field.
+    return {
+      ...removeSensitiveInfoFromUser(user),
+      syncRevision: await this.changeLogRepo.maxRevisionForUser(user._id),
+    };
   }
 
   async getUserById(id: string, includedDeleted = false) {
@@ -1170,6 +1179,7 @@ class UserService {
       logActivity: false,
       aiChatEnabled: false,
       assistantReviewEnabled: false,
+      categoryCheckEnabled: false,
       appEditorEnabled: false,
       commandBarEnabled: false,
       historySearchEnabled: false,
@@ -1202,6 +1212,15 @@ class UserService {
         updatedOptions.accessControlSettings = applyAccessControlSettingsPatch(
           prevOptions.accessControlSettings as Record<string, unknown> | null,
           options.accessControlSettingsPatch,
+        );
+      }
+      // CRF-8: an older app's Block all leaves Everything where an earlier block put it.
+      const savedAccess = updatedOptions.accessControlSettings as Record<string, unknown> | null | undefined;
+      if (savedAccess && typeof savedAccess === 'object' && savedAccess !== prevOptions.accessControlSettings) {
+        updatedOptions.accessControlSettings = withoutLeftOverEverything(
+          prevOptions.accessControlSettings as Record<string, unknown> | null,
+          savedAccess,
+          isAccessControlSettingsPatch(options.accessControlSettingsPatch) ? options.accessControlSettingsPatch : null,
         );
       }
       // HAT-912: an app from before rule instructions drops them, and the I've done it step, from every
@@ -1461,8 +1480,17 @@ class UserService {
     sendEmail(
       [user.email],
       'Verify your email',
-      `Click here to verify your email: <a href="${verificationLink}">${verificationLink}</a><br/><br/> This link will expire in 10 minutes.`,
+      emailBody({
+        category: 'Account security',
+        headline: 'Verify your email',
+        lead: 'Confirm this address so your family can reach you and so you can sign in.',
+        action: {label: 'Verify email', href: verificationLink},
+        secondary: {label: 'This link expires in 10 minutes.'},
+      }),
       MAIN_EMAIL_TEMPLATE,
+      [],
+      undefined,
+      'You asked to verify the email address on your Kindredly account.',
     );
   }
 

@@ -1,0 +1,1 @@
+import{e as n}from"./appUsageDisplayBctaj-UO.js";import{r}from"./companionSetupDataBmUQYHMr.js";function i(e){return"Kindredly Companion"}function l(e){var t;return n((t=e.status)==null?void 0:t.platform)}function p(e){return e.lastSeenAt==null?"never reported":r(e.lastSeenAt)}export{l as a,i as d,p as l};

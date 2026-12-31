@@ -1,17 +1,16 @@
 /**
- * Decides when a parent should be told that a child's Kindredly Guard device has
- * gone quiet or been tampered with.
+ * Decides when a parent should be told that protection on a child's device (Kindredly Companion on
+ * a phone or a computer) was tampered with.
  *
- * Pure and dependency-free on purpose: the thresholds here are the entire
- * anti-tamper backstop for everything the on-device lock cannot prevent (safe
- * mode, a secondary user profile, factory reset, ADB). All four of those produce
- * exactly one observable — the heartbeat stops — so getting these numbers right
- * matters more than any single piece of native code.
+ * Pure and dependency-free on purpose, so every rule is unit-tested.
  *
- * The failure mode to design against is not missing a tamper. It is crying wolf:
- * a phone that is simply switched off overnight, in a tunnel, or out of battery
- * looks identical to one that has had Guard ripped off it. Alert too eagerly and
- * parents learn to ignore us, at which point the real alert is worthless too.
+ * Only what a running Companion reports alerts a guardian: a tamper event, protection turned off,
+ * Screen Time access turned off, a streak of closes. A device that stops reporting is never flagged,
+ * on any device (founder, 2026-12-03; computers since HAT-447): a phone switched off overnight, in a
+ * tunnel or out of battery, or an iPhone iOS has not woken, looks identical to one Companion was
+ * removed from, and alerting on silence taught parents to ignore the alerts that matter. Its device
+ * card still says when it last reported. The main app's own report that Companion is gone
+ * (`mainAppMissing`) is an event, and still alerts.
  */
 
 import {
@@ -27,21 +26,11 @@ const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
 /**
- * WorkManager periodic work routinely stretches from its 15-minute period to
- * well over an hour under Doze, so anything below ~6h is noise, not signal.
- *
- * Shared with the parent-facing device card, which used to contradict this with
- * a local 1h threshold and flagged healthy phones as "not reporting".
+ * A device that reported within this long is current, and an incident still open for it is closed.
+ * WorkManager periodic work routinely stretches from its 15-minute period to well over an hour under
+ * Doze. Shared with the parent-facing device card, which says "not reporting" past it.
  */
 export const GAP_OPEN_INCIDENT_MS = DEVICE_GUARD_QUIET_GAP_MS;
-/** First notification. 12h clears a 21:00→07:00 overnight (10h) with margin. */
-export const GAP_FIRST_ALERT_MS = 12 * HOUR;
-/** Second and final notification. */
-export const GAP_FINAL_ALERT_MS = 48 * HOUR;
-/** Never more than this many notifications for one incident, ever. */
-export const MAX_NOTIFICATIONS_PER_INCIDENT = 2;
-/** Local hour at which batched gap alerts are delivered. */
-export const DIGEST_HOUR_LOCAL = 9;
 /**
  * A computer's Companion closed this many times within `QUIT_STREAK_WINDOW_MS` is someone trying to
  * stop it, and a guardian hears about it. Once is a crash, a dead display or a curious click: it
@@ -53,6 +42,7 @@ export const QUIT_STREAK_WINDOW_MS = HOUR;
 export type TamperIncident = {
   /** When the device was last known healthy. */
   openedAt: number;
+  /** `gap` only in a row saved while a device's silence still alerted (before 2026-12-03). */
   kind: 'gap' | 'event';
   lastEventKind?: DeviceTamperKind;
   lastNotifiedAt?: number;
@@ -86,44 +76,50 @@ export type DeviceSnapshot = {
 
 export type TamperDecision =
   | {action: 'none'; incident?: TamperIncident}
-  | {action: 'open'; incident: TamperIncident}
   /** Save the incident and tell nobody: a single close of a computer's Companion (HAT-447). */
   | {action: 'record'; incident: TamperIncident}
-  | {action: 'notify'; incident: TamperIncident; urgency: 'immediate' | 'digest'; reason: TamperReason}
-  | {action: 'resolve'; incident: TamperIncident; notifyRecovery: boolean};
+  /** Save the incident and tell the guardians now. */
+  | {action: 'notify'; incident: TamperIncident; reason: TamperReason}
+  /** Save the incident as closed; nobody is told. */
+  | {action: 'resolve'; incident: TamperIncident};
 
-export type TamperReason =
-  | {kind: 'event'; eventKind: DeviceTamperKind}
-  | {kind: 'quitStreak'; count: number}
-  | {kind: 'gap'; sinceMs: number; final: boolean};
+export type TamperReason = {kind: 'event'; eventKind: DeviceTamperKind} | {kind: 'quitStreak'; count: number};
+
+/**
+ * Kindredly's report, from the same device, that the Companion is gone (CHP-18): the device's own
+ * `witnessByDevice` row. `at` is when it was first seen gone, the same for as long as it stays gone,
+ * so the alert is sent once; `seenAt` the latest look.
+ */
+export type CompanionWitness = {companionInstalled?: boolean; at?: number; seenAt?: number};
+
+/**
+ * When the Companion on this device was first seen gone, or null (CHP-18), from the device's own row.
+ * Android's older row named no device and is not read: a child's tablet that never had a Companion
+ * wrote it, and the guardian was told the Companion was removed from the phone (CRF-5). Only while
+ * the device has not checked in since: one still reporting has its Companion.
+ */
+export function witnessFor(snapshot: DeviceSnapshot, row: CompanionWitness | null): number | null {
+  if (!row || row.companionInstalled !== false || typeof row.at !== 'number') return null;
+  const seenAt = typeof row.seenAt === 'number' ? row.seenAt : row.at;
+  if (snapshot.lastSeenAt != null && snapshot.lastSeenAt >= seenAt) return null;
+  return row.at;
+}
 
 /**
  * Decide what to do about one device on one tick.
  *
  * @param now caller-supplied so this is deterministic under test.
- * @param tzOffsetMinutes the family's local offset (minutes to ADD to UTC), for digest timing.
  */
-export function evaluateDevice(
-  snapshot: DeviceSnapshot,
-  incident: TamperIncident | null,
-  now: number,
-  tzOffsetMinutes = 0,
-): TamperDecision {
+export function evaluateDevice(snapshot: DeviceSnapshot, incident: TamperIncident | null, now: number): TamperDecision {
   // Never alert about a device that was never linked — an abandoned half-setup
   // is not a tamper, and nagging about it trains parents to dismiss us.
   if (snapshot.provisioned !== true) return {action: 'none', incident: incident ?? undefined};
 
   const open = incident && !incident.resolvedAt ? incident : null;
-  // Every new incident keeps the newest event already reported, whatever kind the incident is.
-  const alreadyReported = reportedEventAt(incident);
   const recentQuitAt = incident?.recentQuitAt ?? [];
-  const carried = {
-    ...(alreadyReported === undefined ? {} : {reportedEventAt: alreadyReported}),
-    ...(recentQuitAt.length ? {recentQuitAt} : {}),
-  };
 
-  // An explicit tamper event beats everything: the device was still alive when it
-  // reported, so this is unambiguous and worth an immediate push.
+  // An explicit tamper event: the device was still alive when it reported, so this is
+  // unambiguous and worth an immediate push.
   if (isNewEvent(snapshot, incident)) {
     const at = snapshot.tamperLastEventAt!;
     const kind = snapshot.tamperLastEventKind;
@@ -139,54 +135,28 @@ export function evaluateDevice(
       return {
         action: 'notify',
         incident: {...event, ...notified},
-        urgency: 'immediate',
         reason: {kind: 'quitStreak', count: streak.length},
       };
     }
     return {
       action: 'notify',
       incident: {...event, ...notified, ...(recentQuitAt.length ? {recentQuitAt} : {})},
-      urgency: 'immediate',
       reason: {kind: 'event', eventKind: kind ?? 'adminDisabled'},
     };
   }
 
   const gap = snapshot.lastSeenAt == null ? null : now - snapshot.lastSeenAt;
 
-  // Checked in recently. Close any open incident; only mention recovery if we
-  // actually worried the parent earlier.
-  if (gap != null && gap < GAP_OPEN_INCIDENT_MS) {
-    if (!open) return {action: 'none'};
-    return {
-      action: 'resolve',
-      incident: {...open, resolvedAt: now},
-      // "Reporting again" only answers a gap alert. After an event alert the device never stopped
-      // reporting, so telling the parent it is "back online" is untrue.
-      notifyRecovery: open.kind === 'gap' && open.notifyCount > 0 && !isDesktopPlatform(snapshot.platform),
-    };
+  // Checked in recently: close an incident still open. Nobody is told, ever. An event alert's device
+  // never stopped reporting, and "reporting again" after silence answers an alert that no longer
+  // exists (founder, 2026-12-03).
+  if (open && gap != null && gap < GAP_OPEN_INCIDENT_MS) {
+    return {action: 'resolve', incident: {...open, resolvedAt: now}};
   }
 
-  if (gap == null) return {action: 'none', incident: incident ?? undefined};
-
-  // A computer that has not checked in is switched off — for a night, or a month in a cupboard. A
-  // computer is not tampered with by turning it off, and only what its running Companion reports
-  // alerts a guardian (founder, 2026-10-14, HAT-447). A phone stays on, so its silence still counts.
-  if (isDesktopPlatform(snapshot.platform)) return {action: 'none', incident: incident ?? undefined};
-
-  // Silent incident: recorded so the clock starts, but the parent hears nothing
-  // yet. Most of these close themselves overnight.
-  if (!open) {
-    if (gap < GAP_FIRST_ALERT_MS) {
-      return {action: 'open', incident: {openedAt: snapshot.lastSeenAt!, kind: 'gap', notifyCount: 0, ...carried}};
-    }
-    // Already past the alert threshold when first observed (e.g. the job was
-    // down): open and alert in the same tick rather than waiting another cycle.
-    const opened: TamperIncident = {openedAt: snapshot.lastSeenAt!, kind: 'gap', notifyCount: 0, ...carried};
-    return gapNotification(opened, gap, now, tzOffsetMinutes);
-  }
-
-  if (open.notifyCount >= MAX_NOTIFICATIONS_PER_INCIDENT) return {action: 'none', incident: open};
-  return gapNotification(open, gap, now, tzOffsetMinutes);
+  // A device that has not reported for a night, or a month, is never flagged: it is off far more
+  // often than tampered with, and its card says when it last reported (HAT-447, founder 2026-12-03).
+  return {action: 'none', incident: incident ?? undefined};
 }
 
 /**
@@ -210,54 +180,20 @@ function isNewEvent(snapshot: DeviceSnapshot, incident: TamperIncident | null): 
   // the alert after every close: a September 5 "Usage access was turned off" reached a guardian
   // again on September 13, with usage access on (OnePlus 6T, DCP device run).
   const reported = reportedEventAt(incident);
-  return reported === undefined || at > reported;
+  if (reported === undefined) return true;
+  // A Companion that never came back can't be removed again: the same removal, seen later (CRF-4).
+  if (
+    snapshot.tamperLastEventKind === 'companionRemoved' &&
+    incident?.lastEventKind === 'companionRemoved' &&
+    (snapshot.lastSeenAt == null || snapshot.lastSeenAt <= reported)
+  )
+    return false;
+  return at > reported;
 }
 
-function gapNotification(incident: TamperIncident, gap: number, now: number, tzOffsetMinutes: number): TamperDecision {
-  const wantFirst = gap >= GAP_FIRST_ALERT_MS && incident.notifyCount === 0;
-  const wantFinal = gap >= GAP_FINAL_ALERT_MS && incident.notifyCount === 1;
-  if (!wantFirst && !wantFinal) return {action: 'none', incident};
-
-  // Gap alerts are never urgent — the device has already been gone for half a
-  // day. Hold them for the morning digest so a parent gets them when they can
-  // actually do something, rather than at 3am.
-  if (!isDigestWindow(now, tzOffsetMinutes)) return {action: 'none', incident};
-
-  return {
-    action: 'notify',
-    incident: {...incident, lastNotifiedAt: now, notifyCount: incident.notifyCount + 1},
-    urgency: 'digest',
-    reason: {kind: 'gap', sinceMs: gap, final: wantFinal},
-  };
-}
-
-/**
- * True during the digest hour in the family's local time. The watch job ticks
- * every 30 minutes, so a one-hour window is hit reliably without needing exact
- * scheduling — and the notifyCount cap stops the second tick double-sending.
- */
-export function isDigestWindow(now: number, tzOffsetMinutes: number): boolean {
-  const localHour = Math.floor(((now + tzOffsetMinutes * MINUTE) % (24 * HOUR)) / HOUR);
-  return localHour === DIGEST_HOUR_LOCAL;
-}
-
-/**
- * True when every provisioned device on the account is silent — a family on
- * holiday with the phones in a drawer, not a child stripping protection. One
- * quiet device is a signal; all of them at once is a lifestyle.
- */
-export function accountIsDark(snapshots: DeviceSnapshot[], now: number): boolean {
-  const linked = snapshots.filter((s) => s.provisioned === true);
-  if (linked.length < 2) return false;
-  return linked.every((s) => s.lastSeenAt == null || now - s.lastSeenAt >= GAP_OPEN_INCIDENT_MS);
-}
-
-/**
- * The app and the kind of device, for copy sent about either (DCP-17). Phones and computers both run
- * Kindredly Companion since the phone app's rename from Kindredly Guard (HAT-086).
- */
-function deviceWords(platform: string | undefined): {app: string; short: string; kind: string} {
-  return {app: 'Kindredly Companion', short: 'Companion', kind: isDesktopPlatform(platform) ? 'computer' : 'phone'};
+/** The kind of device, for copy sent about one (DCP-17). */
+function deviceKind(platform: string | undefined): 'computer' | 'phone' {
+  return isDesktopPlatform(platform) ? 'computer' : 'phone';
 }
 
 /**
@@ -271,16 +207,11 @@ export function whoseDevice(input: {
   deviceLabel?: string | null;
   platform?: string;
 }): string {
-  const {kind} = deviceWords(input.platform);
+  const kind = deviceKind(input.platform);
   const name = String(input.childName || '').trim();
   const label = String(input.deviceLabel || '').trim();
   const owner = name ? `${name}'s ${kind}` : `a ${kind}`;
   return label && label.toLowerCase() !== kind ? `${owner} (${label})` : owner;
-}
-
-/** A title starts with the device, which may be "a computer". */
-function startOfTitle(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 /**
@@ -291,25 +222,16 @@ function startOfTitle(text: string): string {
  * "Device Protection Alert" title, so a body that said "this computer" told a guardian with two
  * children nothing about whose it was (HAT-447).
  */
-export function describeReason(reason: TamperReason, device: string, platform?: string): {title: string; body: string} {
+export function describeReason(reason: TamperReason, device: string): {title: string; body: string} {
   if (reason.kind === 'quitStreak') {
     return {
       title: `Kindredly keeps being closed on ${device}`,
       body: `Kindredly was closed ${reason.count} times within an hour on ${device}. It restarted itself each time and is protecting again.`,
     };
   }
-  if (reason.kind === 'event') {
-    const copy = EVENT_COPY[reason.eventKind];
-    const body = copy ? copy(device) : `Something changed in the protection settings on ${device}.`;
-    return {title: `Protection changed on ${device}`, body};
-  }
-  const hours = Math.floor(reason.sinceMs / HOUR);
-  const since = hours >= 48 ? `${Math.floor(hours / 24)} days` : `${hours} hours`;
-  const words = deviceWords(platform);
-  return {
-    title: startOfTitle(reason.final ? `${device} still hasn't checked in` : `${device} hasn't checked in`),
-    body: `${words.app} on ${device} hasn't reported for ${since}. The ${words.kind} may be off, or ${words.short} may have been removed.`,
-  };
+  const copy = EVENT_COPY[reason.eventKind];
+  const body = copy ? copy(device) : `Something changed in the protection settings on ${device}.`;
+  return {title: `Protection changed on ${device}`, body};
 }
 
 /**
@@ -337,7 +259,7 @@ export function describeNewApps(input: {
   message: string;
   shortMessage: string;
 } {
-  const {kind} = deviceWords(typeof input.platform === 'string' ? input.platform : undefined);
+  const kind = deviceKind(typeof input.platform === 'string' ? input.platform : undefined);
   const {total, childName} = input;
   const device = String(input.device || '').trim() || `${childName}'s ${kind}`;
   const steam = total === 1 && input.steamGame;
@@ -446,15 +368,6 @@ export function newAppsNotice(input: {
   };
 }
 
-/** Sent when a device that had gone quiet reports again. */
-export function describeRecovery(device: string, platform?: string): {title: string; body: string} {
-  const words = deviceWords(platform);
-  return {
-    title: startOfTitle(`${device} is reporting again`),
-    body: `${words.app} is back online on ${device}.`,
-  };
-}
-
 const EVENT_COPY: Record<DeviceTamperKind, (device: string) => string> = {
   adminDisableRequested: (device) => `Someone started turning off uninstall protection on ${device}.`,
   adminDisabled: (device) =>
@@ -473,13 +386,27 @@ const EVENT_COPY: Record<DeviceTamperKind, (device: string) => string> = {
   // this side a paused Companion and a tampered-with one are indistinguishable — and a parent who
   // did not do this has just learned their PIN is out.
   escapeHatch: (device) => `The admin code paused limits on ${device} for 15 minutes. They come back on their own.`,
-  // Linux. Someone tried to stop Kindredly coming back; it still does, and that is said too (CMP-48).
+  // Linux, and the start-up removed on a Mac or Windows (CHP-18). Someone tried to stop Kindredly
+  // coming back; it still does, and that is said too (CMP-48).
   companionTampered: (device) => `Someone tried to stop Kindredly from restarting on ${device}. It's still running.`,
   // Linux. What was done, and that it is undone (CMP-69).
   linkRemoved: (device) =>
     `Kindredly's link to your family was deleted on ${device}. It put the link back and is protecting again.`,
   stayDownForged: (device) =>
     `Kindredly was kept closed on ${device} for up to 30 minutes without the admin code. It's running again.`,
+  // Kindredly on the same device saw the Companion gone (CHP-18). "Removed" is true whether it was
+  // deleted, uninstalled or offloaded.
+  companionRemoved: (device) =>
+    `Kindredly Companion was removed from ${device}, so your limits don't apply there until it's installed again.`,
+  // Linux (CHP-18): what was done, what it let the child do, and that it is undone.
+  browserRulesRemoved: (device) =>
+    `Browser lockdown was removed on ${device}, so private windows could be opened there. Kindredly turned it back on.`,
+  // Linux (CHP-8): what was done, and that it changed nothing.
+  usageRemoved: (device) =>
+    `Today's app time was deleted on ${device}. Kindredly kept its own count, so your limits still apply.`,
+  // Linux (CHP-13): what was done, and that it is undone.
+  companionCodeAdded: (device) =>
+    `Someone ran Kindredly with their own code added on ${device}. Kindredly restarted without it and is protecting again.`,
   // iPhone (IOSC-13): the effect, as for Android's usage access.
   screenTimeAccessRevoked: (device) =>
     `Screen Time access for Kindredly Companion was turned off on ${device}, so your limits don't apply there.`,

@@ -98,6 +98,27 @@ export function gameSiteForHost(hostname: string | null | undefined): string | n
   return (GAME_SITE_DOMAINS as readonly string[]).find((d) => host === d || host.endsWith(`.${d}`)) ?? null
 }
 
+/**
+ * Kindredly's own games, by their address under /apps/ (HAT-1445). Their time inside Kindredly
+ * counts toward the Games limit, as a Kindredly App a family made as a game does.
+ */
+export const KINDREDLY_GAME_APP_SLUGS = ['wordnest'] as const
+
+/**
+ * The in-app usage marker for a game played inside Kindredly: `https://kindredly.ai/app/<id>/game`,
+ * the app's own marker (`useInAppUsageTracker`) with `/game` after it, so History still shows it as
+ * that app and the Games limit matches it.
+ */
+export function isKindredlyGameUrl(url: string | null | undefined): boolean {
+  if (!url) return false
+  try {
+    const parsed = new URL(url)
+    return parsed.hostname.toLowerCase().replace(/^www\./, '') === 'kindredly.ai' && /^\/app\/[^/]+\/game\/?$/.test(parsed.pathname)
+  } catch {
+    return false
+  }
+}
+
 /** Whether an address is on a listed game site. */
 export function isGameUrl(url: string | null | undefined): boolean {
   return gameSiteForHost(hostOf(url)) !== null

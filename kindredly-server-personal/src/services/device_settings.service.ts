@@ -38,6 +38,8 @@ const DEVICE_ACCESS_CONTROL_KEYS = [
   // even before it can block everything itself.
   'restrictAll',
   'restrictAllExpires',
+  // HAT-1578: Block all closes every app, Task-Related ones too. A device that predates it ignores it.
+  'restrictAllEverything',
   'usageLimitInterventionMode',
   'defaultInterventionMode',
   // Earn access (HAT-836): the rules and when each was last opened. A device works out which rules
@@ -48,6 +50,9 @@ const DEVICE_ACCESS_CONTROL_KEYS = [
   // data saved before it; and today's release, so a check-in done anywhere wakes the devices.
   'checkpointSettings',
   'checkpointRelease',
+  // The parent's "Running out of time reminder" (HAT-737, finding 3): a computer warns when the web
+  // page's timer does. A device that predates it ignores it and keeps its own 2 minutes.
+  'usageStatusIndicatorThresholdMin',
 ] as const;
 
 export const DEVICE_GUARD_REF_TYPE = 'device-guard';

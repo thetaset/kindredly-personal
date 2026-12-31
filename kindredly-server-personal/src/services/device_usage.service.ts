@@ -4,6 +4,7 @@ import {
   USAGE_DEVICE_KEY_STATE,
   USAGE_REF_ID,
   USAGE_REPORT_STATE,
+  WEB_REPORTER_PREFIX,
   type DeviceUsageSyncResponse,
   type OtherDeviceUsageReport,
   type SealedUsageBlob,
@@ -37,6 +38,16 @@ export function isSealedUsageBlob(value: unknown): value is SealedUsageBlob {
     v.data.length > 0 &&
     v.data.length <= MAX_SEALED_CHARS
   );
+}
+
+/**
+ * DCP-9 (HAT-1469): a signed-in browser reports its own web time as one more reporter, filed under its
+ * own client id (the `tsclientid` header every Kindredly app sends) with a prefix no device id has, so
+ * it can never take a device's place. Null when the header is missing or not a client id.
+ */
+export function browserReporterId(clientIdHeader: unknown): string | null {
+  if (typeof clientIdHeader !== 'string' || !/^[A-Za-z0-9_.:-]{8,120}$/.test(clientIdHeader)) return null;
+  return `${WEB_REPORTER_PREFIX}${clientIdHeader}`;
 }
 
 export class DeviceUsageService {
@@ -74,28 +85,45 @@ export class DeviceUsageService {
     if (input.limitUsedUp === true) this.nudge([userId]);
 
     const base = {refType: 'device-guard', refId: USAGE_REF_ID, ownerType: 'user', ownerId: userId};
-    const [keyRows, reportRows] = await Promise.all([
+    const sent = isSealedUsageBlob(input.report) ? {receivedAtMs: nowMs, report: input.report} : null;
+    const [keyRows, reportRows, ownRows] = await Promise.all([
       this.refStates.listByRef({...base, stateKey: USAGE_DEVICE_KEY_STATE, stateSubKey: deviceId, limit: 1}),
       this.refStates.listByRef({...base, stateKey: USAGE_REPORT_STATE, limit: MAX_OTHERS + 1}),
+      // By its id: the newest rows the others come from may not hold it (CHP-8). Just stored, it is known.
+      sent
+        ? Promise.resolve([])
+        : this.refStates.listByRef({...base, stateKey: USAGE_REPORT_STATE, stateSubKey: deviceId, limit: 1}),
     ]);
     const usageKey = isSealedUsageBlob(keyRows[0]?.data) ? (keyRows[0].data as SealedUsageBlob) : undefined;
+    const own = sent || storedReport(ownRows[0], nowMs);
     return {
       serverTimeMs: nowMs,
       ...(usageKey ? {usageKey} : {}),
       others: otherReports(reportRows, deviceId, nowMs),
+      ...(own ? {own} : {}),
     };
   }
+}
+
+/** A stored report row's report and when it came, or null when it is not one or too old to count. */
+function storedReport(
+  row: RefStateRow | undefined,
+  nowMs: number,
+): {receivedAtMs: number; report: SealedUsageBlob} | null {
+  const report = row?.data?.report;
+  const receivedAtMs = Number(row?.data?.receivedAtMs);
+  if (!isSealedUsageBlob(report) || !Number.isFinite(receivedAtMs)) return null;
+  if (nowMs - receivedAtMs > REPORT_TTL_MS) return null;
+  return {receivedAtMs, report};
 }
 
 function otherReports(rows: RefStateRow[], deviceId: string, nowMs: number): OtherDeviceUsageReport[] {
   const out: OtherDeviceUsageReport[] = [];
   for (const row of rows) {
     if (row.stateSubKey === deviceId) continue;
-    const report = row.data?.report;
-    const receivedAtMs = Number(row.data?.receivedAtMs);
-    if (!isSealedUsageBlob(report) || !Number.isFinite(receivedAtMs)) continue;
-    if (nowMs - receivedAtMs > REPORT_TTL_MS) continue;
-    out.push({deviceId: row.stateSubKey, receivedAtMs, report});
+    const stored = storedReport(row, nowMs);
+    if (!stored) continue;
+    out.push({deviceId: row.stateSubKey, ...stored});
     if (out.length >= MAX_OTHERS) break;
   }
   return out;

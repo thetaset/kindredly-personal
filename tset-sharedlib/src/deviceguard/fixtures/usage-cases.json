@@ -1,0 +1,137 @@
+{
+  "about": "Time used: one set of timelines, replayed by each app's own counting (HAT-1501, TST-5b). Each case lists what is in front second by second, and the seconds each app counts toward each app's time by the timeline's end. The numbers are each app's own, first recorded on 2026-12-13 with no count changed; two changed that day by the founder's decisions (no-input on the computer, screen-off on the web). Where the apps differ, `differs` says how and whether it is a platform's limit or a choice; a choice is the founder's to decide (testability.md, Q2), and a number here changes only for a bug or that decision. Replayed by tset-client (src/bg/services/activitylog/__tests__/usageCases.test.ts), tset-electron (src/__tests__/usageCases.test.ts) and the Android Companion (UsageCasesTest.kt).",
+  "segments": "from and to are seconds from the start; between them `front` is in front: an id from `apps`, or null for nothing (a home screen, the desktop). `blocked`: the block shows over it the whole segment. `input`: 'throughout' (the default: the child touches, types or moves the mouse) or 'at-start' (once, at `from`, then nothing). `screen`: 'off' for a locked or sleeping device (`front` is ignored). The timeline ends at the last segment's `to`, and the counts are read then.",
+  "apps": {
+    "game": {
+      "web": "https://games.example.com/play",
+      "computer": "com.example.game",
+      "android": "com.example.game"
+    },
+    "notes": {
+      "web": "https://notes.example.org/today",
+      "computer": "com.example.notes",
+      "android": "com.example.notes"
+    }
+  },
+  "cases": [
+    {
+      "id": "steady-use",
+      "what": "A game in front for two minutes, played throughout",
+      "segments": [
+        {"from": 0, "to": 120, "front": "game"}
+      ],
+      "counted": {
+        "extension": {"game": 110},
+        "computer": {"game": 120},
+        "android": {"game": 120}
+      },
+      "differs": "The extension counts up to its page's last report, every 10 s, so read during play it is up to 10 s behind; the time is not lost if the child goes on (platform)."
+    },
+    {
+      "id": "blocked-opens-then-play",
+      "what": "Four blocked opens of a game in 26 seconds, then a minute on notes (observation 223's day)",
+      "segments": [
+        {"from": 0, "to": 1, "front": "game", "blocked": true},
+        {"from": 1, "to": 10, "front": null},
+        {"from": 10, "to": 11, "front": "game", "blocked": true},
+        {"from": 11, "to": 20, "front": null},
+        {"from": 20, "to": 21, "front": "game", "blocked": true},
+        {"from": 21, "to": 25, "front": null},
+        {"from": 25, "to": 26, "front": "game", "blocked": true},
+        {"from": 26, "to": 35, "front": null},
+        {"from": 35, "to": 95, "front": "notes"}
+      ],
+      "counted": {
+        "extension": {"notes": 50},
+        "computer": {"notes": 60},
+        "android": {"notes": 60}
+      },
+      "differs": "No app counts the blocked opens (TST-3). Notes: the extension is behind by its last 10 s, as in steady-use (platform)."
+    },
+    {
+      "id": "switch-away-and-back",
+      "what": "A game for a minute, two seconds on notes, back to the game for a minute",
+      "segments": [
+        {"from": 0, "to": 60, "front": "game"},
+        {"from": 60, "to": 62, "front": "notes"},
+        {"from": 62, "to": 120, "front": "game"}
+      ],
+      "counted": {
+        "extension": {"game": 112, "notes": 3},
+        "computer": {"game": 117},
+        "android": {"game": 118}
+      },
+      "differs": "Two seconds on notes count 3 s in the extension (a new page starts 3 s long), and nothing on the computer (merged back into the game, flapMs 3 s) or Android (dropped, under MIN_SESSION_MS 3 s): a choice. The game's total differs by each app's reading: the extension's 10 s reports, the computer's 5 s samples, Android's 2 s polls plus the time since its last write (platform)."
+    },
+    {
+      "id": "no-input",
+      "what": "A game left in front for five minutes, touched only at the start",
+      "segments": [
+        {"from": 0, "to": 300, "front": "game", "input": "at-start"}
+      ],
+      "counted": {
+        "extension": {"game": 110},
+        "computer": {"game": 120},
+        "android": {"game": 300}
+      },
+      "differs": "Web and computer count 2 minutes after the last input (the reading pause, decision 8; the computer's IDLE_AFTER_SEC), the extension showing 110 s by its 10 s beat. Decided by the founder 2026-12-13: the computer had stopped after 60 s and ended the session at the last input, counting 0 s. Android has no input signal and counts all 300 s (a phone's screen usually turns off first unless the app keeps it on)."
+    },
+    {
+      "id": "screen-off",
+      "what": "A game for a minute, the screen off for two, the game again for a minute",
+      "segments": [
+        {"from": 0, "to": 60, "front": "game"},
+        {"from": 60, "to": 180, "screen": "off"},
+        {"from": 180, "to": 240, "front": "game"}
+      ],
+      "counted": {
+        "extension": {"game": 110},
+        "computer": {"game": 120},
+        "android": {"game": 120}
+      },
+      "differs": "The extension is 10 s behind at the end, as in steady-use (platform). Decided by the founder 2026-12-13: the page reports at the child's first input after a quiet spell (reportsAtOnce); before, it reported next at its 10 s beat and the seconds up to it never counted, 100 s here."
+    },
+    {
+      "id": "short-look",
+      "what": "A game opened for two seconds, then nothing in front",
+      "segments": [
+        {"from": 0, "to": 2, "front": "game"},
+        {"from": 2, "to": 30, "front": null}
+      ],
+      "counted": {
+        "extension": {"game": 3},
+        "computer": {"game": 2},
+        "android": {}
+      },
+      "differs": "A choice: each app has its own shortest time: the extension starts a page at 3 s, the computer keeps 2 s or more (minSessionMs), Android drops anything under 3 s (MIN_SESSION_MS)."
+    },
+    {
+      "id": "allowed-after-block",
+      "what": "A game blocked for ten seconds, then allowed (extra time) and played for a minute without leaving it",
+      "segments": [
+        {"from": 0, "to": 10, "front": "game", "blocked": true},
+        {"from": 10, "to": 70, "front": "game"}
+      ],
+      "counted": {
+        "extension": {"game": 50},
+        "computer": {"game": 60},
+        "android": {"game": 60}
+      },
+      "differs": "The block counts nowhere. The extension is 10 s behind, as in steady-use (platform)."
+    },
+    {
+      "id": "blocked-while-playing",
+      "what": "A game played for a minute, then blocked (its limit ran out) for 30 seconds with the block left up",
+      "segments": [
+        {"from": 0, "to": 60, "front": "game"},
+        {"from": 60, "to": 90, "front": "game", "blocked": true}
+      ],
+      "counted": {
+        "extension": {"game": 60},
+        "computer": {"game": 60},
+        "android": {"game": 60}
+      },
+      "differs": "All three: the minute before the block counts, the block's 30 s does not."
+    }
+  ]
+}

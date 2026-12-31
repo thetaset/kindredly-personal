@@ -14,6 +14,7 @@ import {
   authenticateJWT,
   errorHelper,
   getTargetUserId,
+  prepUserForTransport,
   removeSensitiveInfoFromUser,
   createCompanionApproval,
   verifyWithRing,
@@ -231,8 +232,15 @@ class AuthRoute implements Routes {
           res.status(403).json({success: false, message: 'Not in this family', statusCode: 403});
           return;
         }
-        const {alertAdminCodeSignOut} = require('../services/signInEndedAlert');
-        const alerted = await alertAdminCodeSignOut({childUserId: req.body.childUserId, atMs: Number(req.body.atMs)});
+        const {alertAdminCodeSignOut, adminCodeSignOutTimeAllowed} = require('../services/signInEndedAlert');
+        // A time ahead of now or older than the phone keeps its record is refused (HAT-1468). Every
+        // app forgets a record the server refuses, as it does one it alerted.
+        const atMs = Number(req.body.atMs);
+        if (!adminCodeSignOutTimeAllowed(atMs)) {
+          res.status(400).json({success: false, message: 'atMs is out of range', statusCode: 400});
+          return;
+        }
+        const alerted = await alertAdminCodeSignOut({childUserId: req.body.childUserId, atMs});
         res.status(200).json({success: true, results: {alerted}});
       }),
     );
@@ -479,9 +487,10 @@ class AuthRoute implements Routes {
         const userData = req.body as any;
 
         const user = await this.authService.createAccountUser(RequestContext.instance(req), userData);
+        prepUserForTransport(user);
         const result = {
           success: true,
-          results: user,
+          results: removeSensitiveInfoFromUser(user),
         };
         res.json(result);
       }),

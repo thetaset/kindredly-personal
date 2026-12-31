@@ -17,7 +17,8 @@ import {
 const NOON = Date.UTC(2026, 7, 19, 19); // 12:00 PDT
 const PDT = -420;
 
-const base = { appLabel: 'Steam', nowMs: NOON, tzOffsetMinutes: PDT };
+// A 24-hour locale, so these read the same on any machine; the 12-hour clock is tested below (UX-075).
+const base = { appLabel: 'Steam', nowMs: NOON, tzOffsetMinutes: PDT, locale: 'en-GB' };
 
 describe('deviceBlockCopy', () => {
   it('leads with the reason, not the brand', () => {
@@ -61,7 +62,7 @@ describe('deviceBlockCopy', () => {
     );
     // Tomorrow is named as tomorrow, so the time is not read as one that has already passed today.
     expect(deviceBlockCopy({ ...base, reason: 'outside-schedule', unlockAtMs: NOON + 20 * 3_600_000 }).headline).toBe(
-      'No Steam until 08:00 tomorrow',
+      'No Steam until 8:00 tomorrow',
     );
     // Later than tomorrow, the day.
     expect(deviceBlockCopy({ ...base, reason: 'outside-schedule', unlockAtMs: NOON + 44 * 3_600_000 }).headline).toBe(
@@ -118,9 +119,10 @@ describe('deviceBlockCopy', () => {
   });
 
   it('sends a child held by Earn access to Kindredly, and promises no time', () => {
-    // HAT-836: the steps live in Kindredly, so that is where the shield sends them.
+    // HAT-836: the steps live in Kindredly, so that is where the shield sends them. The headline names
+    // the app, as the web's block page does (ENG-1e).
     expect(deviceBlockCopy({ ...base, reason: 'earn-access', ruleName: 'Chores before games', unlockAtMs: NOON + 3_600_000 })).toEqual({
-      headline: 'Finish what comes first',
+      headline: 'Steam is locked',
       detail: "Open Kindredly to see what's left.",
     });
     expect(deviceBlockSubtitle({ ...base, reason: 'earn-access' })).toBe('Finish what comes first.');
@@ -133,7 +135,7 @@ describe('Family Downtime until', () => {
   // A weekend one-off used to say "Until tomorrow." on Friday.
   it('says the day when it does not end today', () => {
     expect(downtimeUntilSentence(at(6))).toBe('Until 18:00.');
-    expect(downtimeUntilSentence(at(19))).toBe('Until tomorrow at 07:00.');
+    expect(downtimeUntilSentence(at(19))).toBe('Until tomorrow at 7:00.');
     expect(downtimeUntilSentence(at(54))).toBe('Until Friday at 18:00.'); // 2026-08-19 is a Wednesday
     expect(downtimeUntilSentence(at(10 * 24))).toBe('Until Aug 29 at 12:00.');
     expect(downtimeUntilSentence({ ...base, reason: 'family-downtime' })).toBe('');
@@ -202,8 +204,17 @@ describe('isDeviceBlockReason', () => {
 describe('localClock', () => {
   it('reads in the family timezone, never the machine one', () => {
     // The machine's timezone is a thing a child can change; the family's is not.
-    expect(localClock(NOON, PDT)).toBe('12:00');
-    expect(localClock(NOON, 0)).toBe('19:00');
+    expect(localClock(NOON, PDT, 'en-GB')).toBe('12:00');
+    expect(localClock(NOON, 0, 'en-GB')).toBe('19:00');
+  });
+
+  // UX-075: the Mac said "Until 19:10." where the phone and the web said "7:10 PM".
+  it("writes the time the way the device's own clock does", () => {
+    expect(localClock(NOON, 0, 'en-US')).toMatch(/^7:00\sPM$/);
+    expect(localClock(NOON, 0, 'en-GB')).toBe('19:00');
+    expect(downtimeUntilSentence({ ...base, locale: 'en-US', reason: 'family-downtime', unlockAtMs: NOON + 19 * 3_600_000 })).toMatch(
+      /^Until tomorrow at 7:00\sAM\.$/,
+    );
   });
 });
 
@@ -241,7 +252,7 @@ describe('deviceBlockCopy for a used-up weekly total (HAT-1086)', () => {
 
 /** CMP-117, CMP-118: Block all and the Daily Check-in on a phone or a computer. */
 describe('Block all and the check-in', () => {
-  const at = { appLabel: 'Roblox', nowMs: Date.UTC(2026, 10, 23, 18, 0), tzOffsetMinutes: 0 };
+  const at = { appLabel: 'Roblox', nowMs: Date.UTC(2026, 10, 23, 18, 0), tzOffsetMinutes: 0, locale: 'en-GB' };
 
   it('Block all names the app, says a parent did it, and when it opens when there is an end', () => {
     expect(deviceBlockCopy({ ...at, reason: 'block-all' })).toEqual({

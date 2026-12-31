@@ -6,6 +6,11 @@ import SysSetupService from '../_interfaces/syssetup.service';
 
 @injectable()
 class OpenSetupService implements SysSetupService {
+  /** A home box has no push account: `sendPushNotification` below only logs. */
+  canPush(): boolean {
+    return false;
+  }
+
   sendPushNotification(message: {
     apns: {payload: {aps: {alert: {title: string; body: string}}}};
     data: any;

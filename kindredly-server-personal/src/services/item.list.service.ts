@@ -614,6 +614,28 @@ class ItemListService {
     }
     let parentIds = itemParentsRelations.map((v) => v.collectionId);
 
+    // The collections each collection is in (HAT-1517, SPC-16), in a field of its own: an app from
+    // before it reads `collectionRelations` alone, which stays empty for a collection, so what
+    // that app keeps is unchanged. Not used for permissions: a collection is still shared by name.
+    const collectionIds = items.filter((v) => v.type == ItemTypeEnum.collection).map((v) => v._id);
+    const collectionParentsLookup: Record<string, (typeof relationsLookup)[string]> = {};
+    if (collectionIds.length > 0) {
+      const collectionParentRelations = await this.itemRelations
+        .query()
+        .from('item_relation')
+        .whereIn('itemId', collectionIds)
+        .select('_id', 'itemId', 'collectionId', 'order', 'createdAt');
+      for (const p of collectionParentRelations) {
+        if (!p.collectionId) continue;
+        (collectionParentsLookup[p.itemId] ||= []).push({
+          _id: p._id,
+          collectionId: p.collectionId,
+          order: p.order,
+          createdAt: p.createdAt,
+        });
+      }
+    }
+
     // Get permissions for items and parents. One read gives both the rows that count and the
     // owner's own "taken out of my library" rows (HAT-984).
     const userPermRows = await this.permissions
@@ -703,6 +725,7 @@ class ItemListService {
           collectionRelations,
           // Backwards compatibility - derive collectionIds from collectionRelations
           collectionIds: collectionRelations.map((r) => r.collectionId),
+          ...(v.type == ItemTypeEnum.collection ? {collectionParents: collectionParentsLookup[v._id] || []} : {}),
           feedback: getFeedbackData(v),
         };
       })

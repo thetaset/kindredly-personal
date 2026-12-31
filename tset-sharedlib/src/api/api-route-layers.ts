@@ -103,6 +103,7 @@ export const serverOnlyRoutes: Array<keyof ApiRouteMap> = [
   '/admin/user/list',
   '/admin/user/stats',
   '/admin/clients/seen',
+  '/admin/signup/steps',
 
   // Auth routes that bypass BGRouter (handled by auth service directly)
   '/auth/signin',
@@ -224,9 +225,18 @@ export const clientOnlyRoutes: Array<keyof ApiRouteMap> = [
   // Whether THIS person is locked right now depends on the device's clock and its account copy;
   // the server stores the schedule, the device answers the question.
   '/familyDowntime/state',
+  // A dev build's clock is this device's alone (HAT-1482), and so are its minutes already used (RAC-2).
+  '/dev/clock',
+  '/dev/minutesUsed',
   // A pinned search's words are encrypted and opened with the person's own key (HAT-1107).
   '/search/pinned/seal',
   '/search/pinned/open',
+  // A person's spaces are encrypted with their own key, and the one that is on is kept on the device (SPC-1).
+  '/space/list',
+  '/space/create',
+  '/space/update',
+  '/space/remove',
+  '/space/setActive',
   // The library's links and the known sites, read from this device for the native Home (PNH-5).
   '/search/homeSuggestSources',
 ];

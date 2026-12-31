@@ -1,0 +1,1 @@
+import{bf as o}from"./appHandoffGuestCCXnWb_J.js";import{a as s}from"./appUsageDisplayBctaj-UO.js";function i(t){var e;return o((e=t.status)==null?void 0:e.platform)}function n(t){var r,a;const e=String(((r=t.status)==null?void 0:r.deviceLabel)||"").trim();return e||(i(t)?s((a=t.status)==null?void 0:a.platform):"Phone")}export{n as d,i};

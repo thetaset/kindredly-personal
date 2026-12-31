@@ -31,6 +31,14 @@ describe('deviceHealth', () => {
     expect(deviceHealth(status({ lastUploadAt: 1 }), NOW - MIN, NOW).state).toBe('protected');
   });
 
+  it('unlinked: the device said so in its last heartbeat, however long ago, and it is never the worst', () => {
+    expect(deviceHealth(status({ provisioned: false }), NOW - MIN, NOW).state).toBe('unlinked');
+    expect(deviceHealth(status({ provisioned: false }), NOW - 30 * 24 * 60 * MIN, NOW).state).toBe('unlinked');
+    expect(deviceHealth(status({ provisioned: true }), NOW - MIN, NOW).state).toBe('protected');
+    const healthy = deviceHealth(status(), NOW - MIN, NOW);
+    expect(worstDeviceHealth([deviceHealth(status({ provisioned: false }), NOW - MIN, NOW), healthy])).toBe(healthy);
+  });
+
   it('stopped: the monitor says so, or its last tick is stale against the receive time', () => {
     expect(deviceHealth(status({ serviceRunning: false }), NOW - MIN, NOW).state).toBe('stopped');
     const received = NOW - MIN;
@@ -113,11 +121,30 @@ describe('deviceHealth on a Linux desktop that hides the app in front (DCP-13)',
     expect(deviceHealth(status({ platform: 'linux' }), NOW - MIN, NOW).accountIsAdmin).toBe(false);
   });
 
-  // IOSC-13: an iPhone needs only Screen Time access, and counts no app time yet.
+  // CHP-1: every system says which, and whether it is the computer's only administrator.
+  it("reads accountAdmin first, and an older Linux build's accountIsAdmin as yes or no", () => {
+    const of = (s: Partial<DeviceGuardStatus>) => deviceHealth(status({ platform: 'macos', ...s }), NOW - MIN, NOW);
+    expect(of({ accountAdmin: 'only' })).toMatchObject({ state: 'protected', accountAdmin: 'only', accountIsAdmin: true });
+    expect(of({ accountAdmin: 'yes' })).toMatchObject({ accountAdmin: 'yes', accountIsAdmin: true });
+    expect(of({ accountAdmin: 'no', accountIsAdmin: true })).toMatchObject({ accountAdmin: 'no', accountIsAdmin: false });
+    expect(of({ accountIsAdmin: true })).toMatchObject({ accountAdmin: 'yes', accountIsAdmin: true });
+    expect(of({ accountIsAdmin: false })).toMatchObject({ accountAdmin: 'no', accountIsAdmin: false });
+    expect(of({})).toMatchObject({ accountAdmin: null, accountIsAdmin: false });
+  });
+
+  // IOSC-13: an iPhone needs only Screen Time access.
   it('reports an iPhone by its Screen Time access, never by Android permissions', () => {
     const off = deviceHealth(status({ platform: 'ios', screenTimeAccess: 'off', permissions: { usageAccess: false, overlay: false, batteryUnrestricted: true, notifications: true } } as any), NOW - MIN, NOW);
     expect(off).toMatchObject({ state: 'cant-block', missingPermission: 'screenTime' });
-    const on = deviceHealth(status({ platform: 'ios', screenTimeAccess: 'child' }), NOW - MIN, NOW);
-    expect(on).toMatchObject({ state: 'protected', missingPermission: null, watchOnly: false, appTimeUnseen: true });
+    const on = deviceHealth(status({ platform: 'ios', screenTimeAccess: 'child', detection: { kind: 'steps' } }), NOW - MIN, NOW);
+    expect(on).toMatchObject({ state: 'protected', missingPermission: null, watchOnly: false, appTimeUnseen: false });
+  });
+
+  // HAT-1468 #29: an iPhone counts its app time since IOSC-11. One from before `steps` says `running`,
+  // which on a computer means no app time is counted.
+  it('never says an iPhone counts no app time, whichever detection it reports', () => {
+    for (const detection of [{ kind: 'steps' as const }, { kind: 'running' as const }, undefined]) {
+      expect(deviceHealth(status({ platform: 'ios', screenTimeAccess: 'individual', detection }), NOW - MIN, NOW).appTimeUnseen).toBe(false);
+    }
   });
 });

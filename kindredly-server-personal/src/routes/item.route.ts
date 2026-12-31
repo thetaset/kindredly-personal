@@ -1200,10 +1200,12 @@ class ItemRoute implements Routes {
           req.body.itemId,
           req.body.userIds,
           req.body.permission,
-          false,
+          req.body.skipNotification === true,
           false,
           req.body.notInLibrary,
           req.body.forceViewerForCrossAccount,
+          false,
+          req.body.viaPost === true,
         );
         const result = {
           success: true,

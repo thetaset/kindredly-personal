@@ -40,6 +40,12 @@ export const AI_OFF_FOR_FAMILY = 'AI_OFF_FOR_FAMILY';
 export const AI_OFF_FOR_PERSON = 'AI_OFF_FOR_PERSON';
 
 /**
+ * The 422 `errorType` when a child's words were not sent to a model: the check on a child's message
+ * found self-harm or sexual content. `message` is the fixed reply, written for the child.
+ */
+export const CHILD_MESSAGE_REFUSED = 'CHILD_MESSAGE_REFUSED';
+
+/**
  * A person's two AI switches, below the family setting (founder, 2026-09-18). Both are in
  * `user.options`, which only an admin writes, so a child cannot turn either on for themselves.
  *

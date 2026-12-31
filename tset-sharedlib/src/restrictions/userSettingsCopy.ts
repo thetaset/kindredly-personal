@@ -338,6 +338,7 @@ const TARGET_OWN_ACCESS_CONTROL_KEYS = [
   'restrictAll',
   'restrictAllExpires',
   'restrictAllTimeStamp',
+  'restrictAllEverything',
   'remoteActionSettings',
   'liveViewSettings',
 ] as const;
@@ -432,6 +433,8 @@ export function buildUsageLimitsCopySnapshot(
       // Block social media goes with the Social media limit it writes (SMB-6): copying one without
       // the other leaves a 0-minute limit that a setting saying "off" cannot explain. Null removes it.
       socialMedia: normalizeSocialMediaSettings(sourceOptions?.socialMedia),
+      // AI category check is set among the limits it answers for (HAT-1579).
+      categoryCheckEnabled: sourceOptions?.categoryCheckEnabled === true,
     },
     preferenceUpdates: {},
   };

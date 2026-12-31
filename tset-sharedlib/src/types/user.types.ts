@@ -89,6 +89,13 @@ export interface UserOptions {
    * the block page has to know whether to promise a check.
    */
   assistantReviewEnabled?: boolean;
+  /**
+   * AI category check (HAT-1579): when this child says a page they ran out of time on is in the
+   * wrong category, AI may move it to Educational or Task-Related for them. Works in every
+   * filtering mode and needs no guidelines. Absent = off. An option, not a pref, for the same
+   * reason as `assistantReviewEnabled`: a child must not grant it to themselves.
+   */
+  categoryCheckEnabled?: boolean;
   /** App Builder: create and edit the code behind Kindredly apps. Admin-granted per child. */
   appEditorEnabled?: boolean;
   /**

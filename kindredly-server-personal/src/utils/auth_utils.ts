@@ -12,6 +12,7 @@ import {RequestContext} from '@/base/request_context';
 import {promisify} from 'util';
 import {DataStoredInToken, type TempTokenType} from '@/interfaces/auth.interface';
 import {SessionService} from '@/services/session.service';
+import {signDeviceRemoved} from '@/services/companion_signing';
 import {recordSecurityEvent, SECURITY_EVENT_TYPES} from '@/services/security_event.service';
 import {refuseOrRecord} from '@/utils/access_enforcement';
 import {checkUnencryptedWrite, unencryptedWriteOf, UNENCRYPTED_WRITE_MESSAGE} from '@/utils/unencrypted_writes';
@@ -30,6 +31,26 @@ const jwtAccessTokenSecret = config.jwtAccessTokenSecret;
 const jwtVerificationSecrets: string[] = [jwtAccessTokenSecret, ...config.jwtAccessTokenSecretsPrevious].filter(
   (secret, index, all) => !!secret && all.indexOf(secret) === index,
 );
+
+/**
+ * The signed statement a removed computer's administrator service acts on (S3). Never in the way of
+ * the answer itself: a Companion that hears `AuthDeviceRemoved` alone still stands down.
+ */
+async function removalStatement(
+  message: string,
+  authInfo: DataStoredInToken,
+): Promise<{deviceRemoved?: {message: string; signature: string}}> {
+  if (message !== 'AuthDeviceRemoved' || !authInfo.deviceId) return {};
+  try {
+    // Linked again, the old link's token gets nothing signed: it would take the new link's rules off.
+    if (!(await SessionService.instance.deviceStaysRemoved(authInfo.sessionId, authInfo.deviceId))) return {};
+    const deviceRemoved = signDeviceRemoved({deviceId: authInfo.deviceId, nowMs: Date.now()});
+    return deviceRemoved ? {deviceRemoved} : {};
+  } catch (error) {
+    console.error('AuthDeviceRemoved: could not sign the removal', error);
+    return {};
+  }
+}
 
 /**
  * Callback-style JWT verify that tries each secret in the ring, first match wins.
@@ -366,7 +387,12 @@ export const authenticateJWTWithToken = (req, res, next, token: string) => {
         // one, or every installed app would sit signed in with every request failing (SEC-7). A
         // device-agent token keeps the 200 the Companion reads the body of (companionAgent.ts).
         if (tokenScope === 'device-agent') {
-          return res.json({success: false, message, status: 401});
+          return res.json({
+            success: false,
+            message,
+            status: 401,
+            ...(await removalStatement(message, authInfo as DataStoredInToken)),
+          });
         }
         return res.status(401).json({success: false, message, status: 401});
       }
@@ -598,6 +624,8 @@ export function removeSensitiveInfoFromUser(user: User) {
     delete user['pin'];
     delete user['passwordCopy'];
     delete user['recoveryKey'];
+    // Who they are to Google or Apple: no app reads it, and anyone holding it could try to claim it (SEC-45).
+    delete user['loginId'];
   } catch (e) {
     console.error(e);
   }
@@ -771,8 +799,9 @@ export const DEVICE_AGENT_ALLOWED_PATHS = new Set([
   // the device come from the token, so a device reports only for itself and rules 1 and 2 hold.
   '/companion/usage/sync',
   // The desktop Companion's nudge stream (DCP-8): an SSE stream that carries only the content-free
-  // `deviceSettingsChanged` for the token's own user, answered by a fetch of the route above. It
-  // grants nothing, changes nothing and takes no id, so rules 1 and 2 hold.
+  // `deviceSettingsChanged` for the token's own user, answered by a fetch of the route above, and
+  // the content-free `mcpRelayOpenKindredly` (HAT-1506), answered by opening Kindredly in a browser.
+  // It grants nothing, changes nothing and takes no id, so rules 1 and 2 hold.
   '/companion/settings/events',
   // Guard's own FCM token (DCP-7), so a guardian's change reaches Guard with Kindredly force-stopped.
   // It grants nothing, and it writes only the caller's own client row (`updateDeviceToken` keys the

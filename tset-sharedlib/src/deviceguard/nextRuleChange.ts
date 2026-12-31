@@ -14,10 +14,9 @@
  * Shared by the computer Companion and the iPhone Companion, which runs it in JavaScriptCore
  * (IOSC-3); the computer Companion's `src/rules/` re-exports it.
  */
-import { dayOfWeek, startOfNextLocalDay } from './ruleEvaluator'
+import { startOfNextLocalDay } from './ruleEvaluator'
+import { scheduleEdgesMs } from '../engine/timeLimits'
 import type { DeviceRuleSet } from './deviceRuleModel'
-
-const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
  * The earliest moment after `nowMs` at which a rule starts or stops applying, or null when none is
@@ -62,24 +61,8 @@ export function nextRuleChangeAtMs(
     }
   }
 
-  // Schedule windows: every edge from yesterday to tomorrow. Yesterday for a window that runs past
-  // midnight into today; tomorrow is as far ahead as matters, since the next midnight caps it anyway.
-  const todayStart = startOfNextLocalDay(nowMs, tz) - DAY_MS
-  for (let day = -1; day < 2; day++) {
-    const dayStart = todayStart + day * DAY_MS
-    // Midday, so a daylight-saving shift cannot put the weekday on the wrong side of midnight.
-    const dow = dayOfWeek(dayStart + DAY_MS / 2, tz)
-    for (const rule of ruleSet.rules) {
-      for (const window of rule.schedule) {
-        if (!window.daysOfWeek.has(dow)) continue
-        for (const range of window.timeRanges) {
-          add(dayStart + range.startMin * 60_000)
-          // A range that wraps midnight ends the next day.
-          add(dayStart + (range.endMin <= range.startMin ? range.endMin + 1440 : range.endMin) * 60_000)
-        }
-      }
-    }
-  }
+  // Schedule windows: every edge from yesterday to tomorrow.
+  for (const rule of ruleSet.rules) for (const edge of scheduleEdgesMs(rule, nowMs, tz)) add(edge)
 
   return candidates.length ? Math.min(...candidates) : null
 }

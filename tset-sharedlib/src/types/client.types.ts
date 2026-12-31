@@ -47,7 +47,6 @@ export interface ClientSettings {
   background: string;
   customBackground: string | null;
   showLogo: boolean;
-  newTabOverrideValue: string | null;
   quickBarIconsOnly: boolean;
   fullscreen: boolean;
   collapseSidebar: boolean;
@@ -126,6 +125,9 @@ export const GUARDIAN_ONLY_PREF_KEYS = [
   'filters.blockedUrlPatterns',
   'filters.serverDeepLookupEnabled',
   'filters.adLoadAnalysis.enabled',
+  /** Which kinds of library content are checked for a child, and the items a parent allowed (HAT-1477). */
+  'filters.libraryCheck',
+  'filters.libraryAllowedItems',
   /** Per-family classification fixes, set by an admin. */
   'classification.overrides',
 
@@ -157,6 +159,9 @@ export const GUARDIAN_ONLY_PREF_KEYS = [
 
   /** Digital citizenship lessons a parent says they talked over with the child (HAT-534, DCL-10). */
   'lessonPacks.talkedAbout',
+
+  /** Chrome's own page on a new tab instead of Kindredly Home (HAT-1496). A parent's own choice; a child's new tab is always Home. */
+  'newTab.browserPage.enabled',
 ] as const;
 
 /**

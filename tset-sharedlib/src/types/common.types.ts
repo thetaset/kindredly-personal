@@ -69,6 +69,12 @@ export interface RemoteStoreOptions {
    * (SEC-9): a request whose answer replaces the sign-in, to a server a link may have named.
    */
   anonymous?: boolean;
+  /**
+   * Sent with this sign-in instead of the device's own, such as a parent's on a child's device
+   * (SEC-7 step 8, R5). The device's sign-in is not sent, renewed or checked, so one the server
+   * ended does not stop the request, and a refusal says nothing about it.
+   */
+  bearerToken?: string;
 }
 
 export type StreamResult = void

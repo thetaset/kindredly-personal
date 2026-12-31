@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "generatedFrom": "src/api/api-route-map.ts",
-  "routeCount": 1178,
-  "validatedRouteCount": 1178,
+  "routeCount": 1201,
+  "validatedRouteCount": 1201,
   "unrepresentableTypes": {},
   "routes": {
     "/": "#/definitions/InlineRequest_",
@@ -98,6 +98,8 @@
     "/account/familyDowntime/endNow": "#/definitions/InlineRequest_account_familyDowntime_endNow",
     "/account/familyDowntime/dismiss": "#/definitions/InlineRequest_account_familyDowntime_dismiss",
     "/familyDowntime/state": "#/definitions/InlineRequest_familyDowntime_state",
+    "/dev/clock": "#/definitions/InlineRequest_dev_clock",
+    "/dev/minutesUsed": "#/definitions/InlineRequest_dev_minutesUsed",
     "/ref_state/user/upsert": "#/definitions/RefStateUpsertRequest",
     "/ref_state/user/list": "#/definitions/RefStateListRequest",
     "/ref_state/user/delete": "#/definitions/RefStateDeleteRequest",
@@ -147,6 +149,7 @@
     "/activity/getCurrentUsageSummary": "#/definitions/GetUsageSummaryRequest",
     "/activity/getUsageInsightsReport": "#/definitions/GetUsageInsightsReportRequest",
     "/activity/getTimeSpent": "#/definitions/GetTimeSpentRequest",
+    "/activity/usageByDay": "#/definitions/GetUsageByDayRequest",
     "/activity/lookupChannelNames": "#/definitions/InlineRequest_activity_lookupChannelNames",
     "/activity/getTopicAttention": "#/definitions/GetTopicAttentionRequest",
     "/activity/getUrlRuleExplanation": "#/definitions/GetUrlRuleExplanationRequest",
@@ -184,6 +187,7 @@
     "/admin/alertReceivers/add": "#/definitions/InlineRequest_admin_alertReceivers_add",
     "/admin/alertReceivers/remove": "#/definitions/InlineRequest_admin_alertReceivers_remove",
     "/admin/user/stats": "#/definitions/InlineRequest_admin_user_stats",
+    "/admin/signup/steps": "#/definitions/InlineRequest_admin_signup_steps",
     "/admin/clients/seen": "#/definitions/InlineRequest_admin_clients_seen",
     "/admin/dataRetention/run": "#/definitions/InlineRequest_admin_dataRetention_run",
     "/admin/rateLimit/get": "#/definitions/InlineRequest_admin_rateLimit_get",
@@ -430,8 +434,14 @@
     "/auth/verifyOwnPinpass": "#/definitions/InlineRequest_auth_verifyOwnPinpass",
     "/auth/verifyParentPinpass": "#/definitions/InlineRequest_auth_verifyParentPinpass",
     "/auth/switchNeedsFullPassword": "#/definitions/InlineRequest_auth_switchNeedsFullPassword",
+    "/auth/signInEnded/status": "#/definitions/InlineRequest_auth_signInEnded_status",
+    "/auth/adminCodeSignOut": "#/definitions/InlineRequest_auth_adminCodeSignOut",
+    "/auth/adminCodeSignOutReport": "#/definitions/InlineRequest_auth_adminCodeSignOutReport",
     "/auth/getRestrictedUser": "#/definitions/InlineRequest_auth_getRestrictedUser",
     "/auth/signout": "#/definitions/InlineRequest_auth_signout",
+    "/auth/signoutEverywhere": "#/definitions/InlineRequest_auth_signoutEverywhere",
+    "/auth/signoutDevice": "#/definitions/InlineRequest_auth_signoutDevice",
+    "/auth/signOutEffect": "#/definitions/InlineRequest_auth_signOutEffect",
     "/auth/handoffExport": "#/definitions/InlineRequest_auth_handoffExport",
     "/auth/handoffImport": "#/definitions/InlineRequest_auth_handoffImport",
     "/auth/startEmailVerification": "#/definitions/InlineRequest_auth_startEmailVerification",
@@ -575,6 +585,7 @@
     "/content/fixPipelineClassification": "#/definitions/InlineRequest_content_fixPipelineClassification",
     "/content/videoCloseWatch/get": "#/definitions/InlineRequest_content_videoCloseWatch_get",
     "/content/htmlFileCheck": "#/definitions/HtmlFileScan",
+    "/content/libraryCheck": "#/definitions/LibraryCheckRequest",
     "/content/videoFrameFromScreen": "#/definitions/InlineRequest_content_videoFrameFromScreen",
     "/content/classificationLab": "#/definitions/InlineRequest_content_classificationLab",
     "/content/classifyLibraryMetadata": "#/definitions/InlineRequest_content_classifyLibraryMetadata",
@@ -663,6 +674,7 @@
     "/feed/getByPostId": "#/definitions/InlineRequest_feed_getByPostId",
     "/feed/list": "#/definitions/InlineRequest_feed_list",
     "/feed/searchPosts": "#/definitions/InlineRequest_feed_searchPosts",
+    "/feed/sharedLinks/changes": "#/definitions/SharedLinksChangesRequest",
     "/feed/sharedFeedback/list": "#/definitions/SharedFeedbackFeedListRequest",
     "/feed/sharedFeedback/markSeen": "#/definitions/SharedFeedbackFeedMarkSeenRequest",
     "/feed/proxy": "#/definitions/InlineRequest_feed_proxy",
@@ -937,9 +949,15 @@
     "/review/save": "#/definitions/InlineRequest_review_save",
     "/search/main": "#/definitions/SearchMainRequest",
     "/search/autocomplete": "#/definitions/InlineRequest_search_autocomplete",
+    "/search/homeRecent": "#/definitions/InlineRequest_search_homeRecent",
     "/search/browser-address-autocomplete": "#/definitions/InlineRequest_search_browser_address_autocomplete",
     "/search/omnibox": "#/definitions/InlineRequest_search_omnibox",
     "/search/history": "#/definitions/SearchHistoryRequest",
+    "/search/sharedLinks": "#/definitions/InlineRequest_search_sharedLinks",
+    "/search/sharedLinks/read": "#/definitions/Record%3Cstring%2Cnever%3E",
+    "/historySessions/list": "#/definitions/HistorySessionsListRequest",
+    "/historySessions/pages": "#/definitions/HistorySessionPagesRequest",
+    "/historySessions/search": "#/definitions/HistorySessionsSearchRequest",
     "/search/embedded": "#/definitions/InlineRequest_search_embedded",
     "/search/status": "#/definitions/InlineRequest_search_status",
     "/search/lookupProviders": "#/definitions/InlineRequest_search_lookupProviders",
@@ -950,6 +968,11 @@
     "/search/terms": "#/definitions/InlineRequest_search_terms",
     "/search/pinned/seal": "#/definitions/InlineRequest_search_pinned_seal",
     "/search/pinned/open": "#/definitions/InlineRequest_search_pinned_open",
+    "/space/list": "#/definitions/InlineRequest_space_list",
+    "/space/create": "#/definitions/SpaceCreateRequest",
+    "/space/update": "#/definitions/SpaceUpdateRequest",
+    "/space/remove": "#/definitions/InlineRequest_space_remove",
+    "/space/setActive": "#/definitions/InlineRequest_space_setActive",
     "/access/evaluate": "#/definitions/AccessEvaluateRequest",
     "/sentry/clearTempDisableBlocking": "#/definitions/InlineRequest_sentry_clearTempDisableBlocking",
     "/sentry/getTempDisableBlockingStatus": "#/definitions/InlineRequest_sentry_getTempDisableBlockingStatus",
@@ -4374,18 +4397,7 @@
           "type": "number"
         },
         "previous": {
-          "type": "object",
-          "properties": {
-            "title": {
-              "type": "string"
-            },
-            "summary": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "title"
-          ]
+          "$ref": "#/definitions/TrackPreviousItem"
         },
         "withImage": {
           "type": "boolean"
@@ -4456,6 +4468,12 @@
         },
         "sectionKey": {
           "type": "string"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "wordsSignature": {
+          "type": "string"
         }
       },
       "required": [
@@ -4500,12 +4518,35 @@
           "items": {
             "type": "string"
           }
+        },
+        "signature": {
+          "type": "string"
         }
       },
       "required": [
         "id",
         "title",
         "kind"
+      ]
+    },
+    "TrackPreviousItem": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "summarySignature": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
       ]
     },
     "TrackImproveRequest": {
@@ -4520,22 +4561,17 @@
         "item": {
           "$ref": "#/definitions/TrackItemV1"
         },
+        "signature": {
+          "type": "string"
+        },
+        "itemSignature": {
+          "type": "string"
+        },
         "position": {
           "type": "number"
         },
         "previous": {
-          "type": "object",
-          "properties": {
-            "title": {
-              "type": "string"
-            },
-            "summary": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "title"
-          ]
+          "$ref": "#/definitions/TrackPreviousItem"
         },
         "sourceText": {
           "type": "string"
@@ -5830,6 +5866,31 @@
     "InlineRequest_familyDowntime_state": {
       "type": "object"
     },
+    "InlineRequest_dev_clock": {
+      "type": "object",
+      "properties": {
+        "offsetMs": {
+          "type": "number"
+        }
+      }
+    },
+    "Record<string,number>": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "number"
+      }
+    },
+    "InlineRequest_dev_minutesUsed": {
+      "type": "object",
+      "properties": {
+        "minutes": {
+          "$ref": "#/definitions/Record%3Cstring%2Cnumber%3E"
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
     "RefStateUpsertRequest": {
       "type": "object",
       "properties": {
@@ -6097,6 +6158,7 @@
       "enum": [
         "domain",
         "url_prefix",
+        "page",
         "channel_id",
         "item_id",
         "published_id"
@@ -7066,6 +7128,20 @@
         "startTime"
       ]
     },
+    "GetUsageByDayRequest": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "days": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "days"
+      ]
+    },
     "InlineRequest_activity_lookupChannelNames": {
       "type": "object",
       "properties": {
@@ -7165,6 +7241,9 @@
           "type": "number"
         },
         "includeEntries": {
+          "type": "boolean"
+        },
+        "inSpace": {
           "type": "boolean"
         }
       },
@@ -8063,6 +8142,9 @@
         "pageFocused": {
           "type": "boolean"
         },
+        "readingInFront": {
+          "type": "boolean"
+        },
         "playbackDetected": {
           "type": "boolean"
         },
@@ -8322,6 +8404,9 @@
       ]
     },
     "InlineRequest_admin_user_stats": {
+      "type": "object"
+    },
+    "InlineRequest_admin_signup_steps": {
       "type": "object"
     },
     "InlineRequest_admin_clients_seen": {
@@ -8826,12 +8911,6 @@
       "required": [
         "id"
       ]
-    },
-    "Record<string,number>": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "number"
-      }
     },
     "InlineRequest_admin_classificationEval_samples_savePrediction": {
       "type": "object",
@@ -9617,6 +9696,61 @@
         "eduValue"
       ]
     },
+    "ClassifierPageReader": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": "logreg"
+        },
+        "features": {
+          "type": "string"
+        },
+        "textModel": {
+          "type": "string"
+        },
+        "wordSlots": {
+          "type": "number"
+        },
+        "classes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/EduValue"
+          }
+        },
+        "weights": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "biases": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "minScore": {
+          "type": "number"
+        },
+        "trainedOn": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "features",
+        "textModel",
+        "wordSlots",
+        "classes",
+        "weights",
+        "biases",
+        "trainedOn"
+      ]
+    },
     "InlineRequest_admin_classifier_versions_save": {
       "type": "object",
       "properties": {
@@ -9682,6 +9816,9 @@
               "items": {
                 "$ref": "#/definitions/ClassifierYouTubeGenre"
               }
+            },
+            "pageReader": {
+              "$ref": "#/definitions/ClassifierPageReader"
             }
           },
           "required": [
@@ -12781,6 +12918,9 @@
         "schema": {},
         "capability": {
           "type": "string"
+        },
+        "typed": {
+          "type": "string"
         }
       }
     },
@@ -13731,10 +13871,65 @@
         "userId"
       ]
     },
+    "InlineRequest_auth_signInEnded_status": {
+      "type": "object"
+    },
+    "InlineRequest_auth_adminCodeSignOut": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ]
+    },
+    "InlineRequest_auth_adminCodeSignOutReport": {
+      "type": "object",
+      "properties": {
+        "childUserId": {
+          "type": "string"
+        },
+        "atMs": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "childUserId",
+        "atMs"
+      ]
+    },
     "InlineRequest_auth_getRestrictedUser": {
       "type": "object"
     },
     "InlineRequest_auth_signout": {
+      "type": "object"
+    },
+    "InlineRequest_auth_signoutEverywhere": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        }
+      }
+    },
+    "InlineRequest_auth_signoutDevice": {
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "userId",
+        "clientId"
+      ]
+    },
+    "InlineRequest_auth_signOutEffect": {
       "type": "object"
     },
     "InlineRequest_auth_handoffExport": {
@@ -14114,6 +14309,9 @@
           "type": "boolean"
         },
         "assistantReviewEnabled": {
+          "type": "boolean"
+        },
+        "categoryCheckEnabled": {
           "type": "boolean"
         },
         "appEditorEnabled": {
@@ -15884,6 +16082,9 @@
         },
         "includeUserPermissions": {
           "type": "boolean"
+        },
+        "inSpace": {
+          "type": "boolean"
         }
       }
     },
@@ -16042,6 +16243,9 @@
             "postId",
             "key"
           ]
+        },
+        "copyOfFamilyItem": {
+          "type": "string"
         },
         "newItemId": {
           "type": "string"
@@ -17066,6 +17270,42 @@
         "mediaUrls",
         "dataPictures",
         "tooManyDataPictures"
+      ]
+    },
+    "LibraryCheckRequest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/LibraryCheckKind"
+        },
+        "itemId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "contentKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "title"
+      ]
+    },
+    "LibraryCheckKind": {
+      "type": "string",
+      "enum": [
+        "books",
+        "pdfs",
+        "notes",
+        "files"
       ]
     },
     "InlineRequest_content_videoFrameFromScreen": {
@@ -18325,6 +18565,47 @@
         }
       }
     },
+    "SharedLinksChangesRequest": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "$ref": "#/definitions/FeedPlace"
+        },
+        "before": {
+          "$ref": "#/definitions/FeedPlace"
+        },
+        "feedIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "idsFrom": {
+          "$ref": "#/definitions/FeedPlace"
+        },
+        "countFrom": {
+          "$ref": "#/definitions/FeedPlace"
+        },
+        "limit": {
+          "type": "number"
+        }
+      }
+    },
+    "FeedPlace": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "string"
+        },
+        "feedId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "at",
+        "feedId"
+      ]
+    },
     "SharedFeedbackFeedListRequest": {
       "type": "object",
       "properties": {
@@ -19163,6 +19444,9 @@
         },
         "limit": {
           "type": "number"
+        },
+        "inSpace": {
+          "type": "boolean"
         }
       }
     },
@@ -19189,6 +19473,9 @@
         },
         "tempAuthToken": {
           "$ref": "#/definitions/TokenData"
+        },
+        "inSpace": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -19208,6 +19495,9 @@
           "type": "number"
         },
         "localOnly": {
+          "type": "boolean"
+        },
+        "inSpace": {
           "type": "boolean"
         }
       }
@@ -19317,6 +19607,9 @@
         },
         "limit": {
           "type": "number"
+        },
+        "inSpace": {
+          "type": "boolean"
         }
       }
     },
@@ -19580,6 +19873,9 @@
     "ItemQueryFilters": {
       "type": "object",
       "properties": {
+        "inSpace": {
+          "type": "boolean"
+        },
         "archived": {
           "type": "boolean"
         },
@@ -19912,6 +20208,9 @@
             "usage",
             "status"
           ]
+        },
+        "inSpace": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -19928,6 +20227,9 @@
           "type": "boolean"
         },
         "showCollections": {
+          "type": "boolean"
+        },
+        "inSpace": {
           "type": "boolean"
         }
       }
@@ -20058,6 +20360,12 @@
           "type": "boolean"
         },
         "forceViewerForCrossAccount": {
+          "type": "boolean"
+        },
+        "skipNotification": {
+          "type": "boolean"
+        },
+        "viaPost": {
           "type": "boolean"
         }
       },
@@ -20425,6 +20733,9 @@
         },
         "targetUserId": {
           "type": "string"
+        },
+        "exactOnly": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -21525,6 +21836,9 @@
       "properties": {
         "connectionId": {
           "type": "string"
+        },
+        "grant": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -22777,6 +23091,9 @@
         "filters": {},
         "place": {
           "$ref": "#/definitions/SearchPlace"
+        },
+        "inSpace": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -22822,11 +23139,22 @@
         },
         "place": {
           "$ref": "#/definitions/SearchPlace"
+        },
+        "inSpace": {
+          "type": "boolean"
         }
       },
       "required": [
         "query"
       ]
+    },
+    "InlineRequest_search_homeRecent": {
+      "type": "object",
+      "properties": {
+        "inSpace": {
+          "type": "boolean"
+        }
+      }
     },
     "InlineRequest_search_browser_address_autocomplete": {
       "type": "object",
@@ -22875,6 +23203,50 @@
           "type": "boolean"
         }
       }
+    },
+    "InlineRequest_search_sharedLinks": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query"
+      ]
+    },
+    "HistorySessionsListRequest": {
+      "type": "object",
+      "properties": {
+        "refresh": {
+          "type": "boolean"
+        }
+      }
+    },
+    "HistorySessionPagesRequest": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "sessionId"
+      ]
+    },
+    "HistorySessionsSearchRequest": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "query"
+      ]
     },
     "InlineRequest_search_embedded": {},
     "InlineRequest_search_status": {
@@ -23049,6 +23421,160 @@
       },
       "required": [
         "pref"
+      ]
+    },
+    "InlineRequest_space_list": {
+      "type": "object",
+      "properties": {
+        "refresh": {
+          "type": "boolean"
+        }
+      }
+    },
+    "SpaceCreateRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "icon": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "color": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "collectionId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "SpaceUpdateRequest": {
+      "type": "object",
+      "properties": {
+        "spaceId": {
+          "type": "string"
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "home": {
+              "$ref": "#/definitions/Partial%3CSpaceHome%3E"
+            },
+            "name": {
+              "type": "string"
+            },
+            "icon": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "color": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "background": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        }
+      },
+      "required": [
+        "spaceId",
+        "changes"
+      ]
+    },
+    "Partial<SpaceHome>": {
+      "type": "object",
+      "properties": {
+        "pinned": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "shortcuts": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "order": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "hidden": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "order",
+                "hidden"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "quickBarCollectionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sections": {
+          "$ref": "#/definitions/Record%3Cstring%2Cboolean%3E"
+        },
+        "searches": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PinnedSearch"
+          }
+        }
+      }
+    },
+    "InlineRequest_space_remove": {
+      "type": "object",
+      "properties": {
+        "spaceId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "spaceId"
+      ]
+    },
+    "InlineRequest_space_setActive": {
+      "type": "object",
+      "properties": {
+        "spaceId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "spaceId"
       ]
     },
     "AccessEvaluateRequest": {
@@ -23934,6 +24460,17 @@
         "platform": {
           "type": "string"
         },
+        "screenTimeAccess": {
+          "type": "string",
+          "enum": [
+            "child",
+            "individual",
+            "off"
+          ]
+        },
+        "planRanOutAt": {
+          "type": "number"
+        },
         "deviceLabel": {
           "type": "string"
         },
@@ -23969,7 +24506,8 @@
               "enum": [
                 "events",
                 "poll",
-                "running"
+                "running",
+                "steps"
               ]
             },
             "intervalMs": {
@@ -23983,6 +24521,14 @@
         "accountIsAdmin": {
           "type": "boolean"
         },
+        "accountAdmin": {
+          "type": "string",
+          "enum": [
+            "only",
+            "yes",
+            "no"
+          ]
+        },
         "browserLockdown": {
           "type": "string",
           "enum": [
@@ -23990,6 +24536,9 @@
             "partial",
             "off"
           ]
+        },
+        "lockdownTurnedOnAtMs": {
+          "type": "number"
         },
         "timeZoneMismatch": {
           "type": "boolean"
@@ -24037,7 +24586,12 @@
         "escapeHatch",
         "companionTampered",
         "linkRemoved",
-        "stayDownForged"
+        "stayDownForged",
+        "browserRulesRemoved",
+        "usageRemoved",
+        "companionCodeAdded",
+        "companionRemoved",
+        "screenTimeAccessRevoked"
       ]
     },
     "InlineRequest_user_client_heartbeat": {
@@ -25053,6 +25607,9 @@
           "type": "boolean"
         },
         "assistantReviewEnabled": {
+          "type": "boolean"
+        },
+        "categoryCheckEnabled": {
           "type": "boolean"
         },
         "appEditorEnabled": {

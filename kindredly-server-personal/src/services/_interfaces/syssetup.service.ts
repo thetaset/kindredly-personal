@@ -2,6 +2,12 @@ export default interface SysSetupService {
   getLimitsForAccount(id: string): Promise<any>;
   systemInfo(): Promise<{underAccountLimit: boolean; allowInviteCode: boolean | null}>;
   /**
+   * Whether `sendPushNotification` can reach a phone at all. False on a home box, which has no push
+   * account, so a phone token there is not a way to reach anyone and the email fallback must send
+   * (HAT-1468).
+   */
+  canPush(): boolean;
+  /**
    * Two shapes go through here, and the difference is not cosmetic.
    *
    * A NOTIFICATION carries an `alert` and shows a banner. A SILENT push carries

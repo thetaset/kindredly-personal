@@ -835,6 +835,14 @@ export interface SaveItemRequest {
    */
   copyOfPostAttachment?: { postId: string; key: string };
   /**
+   * New items only: this is an adult's own copy of a link someone in their family shared with them
+   * (HAT-1538, `tset-sharedlib/post-copy`), named by the shared item's id. It goes in their library
+   * under a fixed id, and the shared item stops waiting under Not in library. Asking again puts the
+   * copy already made back in their library. An older server ignores this and saves a new item under
+   * an id of its own, which is still the adult's own.
+   */
+  copyOfFamilyItem?: string;
+  /**
    * New items only (`/item/save` and `/collection/create`): the id the device chose for it,
    * `item_<uuid>` or, for a collection, `col_<uuid>` (offline saves, OFS-1). The item is made
    * with that id, so a create sent again after a lost answer makes nothing new. If the id is
@@ -1051,6 +1059,8 @@ export interface ListItemsWithFeedbackRequest {
   userId?: string;
   feedbackType?: string;
   limit?: number;
+  /** Only what is in the space that is on, on this device (HAT-1517). Never sent to the server. */
+  inSpace?: boolean;
 }
 
 export interface SaveCollectionItemDetailsRequest {
@@ -1074,6 +1084,8 @@ export interface CollectionListByUserRequest {
   permissionsIncluded?: string[];
   sharedOnly?: boolean;
   includeUserPermissions?: boolean;
+  /** Only what is in the space that is on, on this device (HAT-1517). Never sent to the server. */
+  inSpace?: boolean;
 }
 
 export interface CollectionListByIdsRequest {
@@ -1083,6 +1095,8 @@ export interface CollectionListByIdsRequest {
   includePath?: boolean;
   includeUserPermissions?: boolean;
   tempAuthToken?: TokenData;
+  /** Only what is in the space that is on, on this device (HAT-1517). Never sent to the server. */
+  inSpace?: boolean;
 }
 
 
@@ -1238,6 +1252,11 @@ export interface SearchMainRequest {
   searchLookupValue: string;
   filters?: any;
   place?: SearchPlace;
+  /**
+   * With no `place`, keep the results inside the space that is on (HAT-1517, SPC-4). Sent only by
+   * a screen that shows which space it searches; every other caller searches everything.
+   */
+  inSpace?: boolean;
 }
 
 /**
@@ -1257,6 +1276,61 @@ export type PinnedSearch = {
 
 /** The `search.pinned` pref: encrypted, or plain in Device-only mode, where nothing reaches a server. */
 export type PinnedSearchesPref = { sealed: string } | { searches: PinnedSearch[] };
+
+/** A space's own Home (SPC-6): what is pinned there, its shortcut row, its Quickbar and which sections show. */
+export type SpaceHome = {
+  /** As `pinnedToHome` holds them: item ids, `sub:` and `search:` entries. */
+  pinned: string[];
+  shortcuts: { order: string[]; hidden: string[] } | null;
+  quickBarCollectionId: string | null;
+  sections: Record<string, boolean>;
+  /**
+   * The searches pinned to this Home, kept with the space as well as in `search.pinned`. An app
+   * from before spaces drops from `search.pinned` whatever is not on the person's own Home, and
+   * this copy is what the card then opens from.
+   */
+  searches?: PinnedSearch[];
+};
+
+/**
+ * A space (HAT-1517, SPC-1): Work, School or any setup a person switches to on a device. What is in
+ * it is whatever is in its collection, or in a collection inside that one; the rest is this setup.
+ * The collection is an ordinary one and carries no marker, so an app from before spaces opens it as
+ * a collection and shows everything together.
+ */
+export type Space = {
+  id: string;
+  name: string;
+  icon: string | null;
+  color: string | null;
+  /** One of Kindredly's backgrounds by name, or null for the person's usual one (SPC-14). */
+  background: string | null;
+  collectionId: string;
+  home: SpaceHome;
+  createdAt: number;
+  updatedAt: number;
+};
+
+/** The `spaces.list` pref: encrypted, since a space's name says what a person is doing; plain in Device-only mode. */
+export type SpacesPref = { sealed: string } | { spaces: Space[] };
+
+/** The space that is on, on this device, for this person. Kept on the device and never sent to the server. */
+export type ActiveSpace = { spaceId: string; collectionId: string; name: string };
+
+export type SpaceListResponse = { spaces: Space[]; active: ActiveSpace | null };
+
+export type SpaceCreateRequest = {
+  name: string;
+  icon?: string | null;
+  color?: string | null;
+  /** An existing collection to make a space of ("Make this a space"). Left out, a collection is made. */
+  collectionId?: string;
+};
+
+export type SpaceUpdateRequest = {
+  spaceId: string;
+  changes: Partial<Pick<Space, 'name' | 'icon' | 'color' | 'background'>> & { home?: Partial<SpaceHome> };
+};
 
 /**
  * What "Search your history" can tell the page about itself, most decisive first:
@@ -1299,6 +1373,79 @@ export interface SearchHistoryResponse {
   diagnostics?: { buildMs: number; entryCount: number; pageCount: number };
 }
 
+/**
+ * Topic sessions built from the person's own history, for Recent history (HAT-1476). Nothing here
+ * names a user: a person sees their own sessions and nobody else's. `off` outside Developer Mode.
+ */
+export type HistorySessionsState = 'off' | 'ready';
+
+export interface HistorySessionView {
+  sessionId: string;
+  name: string;
+  /** Words searched or asked in it, oldest first. */
+  words: string[];
+  firstMs: number;
+  lastMs: number;
+  pageCount: number;
+  /** Its commonest sites, most first. */
+  hosts: string[];
+  /**
+   * Where its first words came from, the ones that name it: a search, a YouTube search or an AI
+   * chat's title. Null when it has no words; absent on a session saved before 2026-12-06.
+   */
+  wordsKind?: 'search' | 'video-search' | 'ai-chat' | null;
+}
+
+export interface HistorySessionsListRequest {
+  /** False answers with the saved sessions at once; true (the default) brings them up to date first. */
+  refresh?: boolean;
+}
+
+export interface HistorySessionsListResponse {
+  state: HistorySessionsState;
+  /** Newest first. A session of one page and no words is left out: it is a page, not a session. */
+  sessions: HistorySessionView[];
+  /** Page views placed in all. */
+  visitCount: number;
+  builtAtMs: number | null;
+}
+
+export interface HistorySessionPageView {
+  url: string;
+  /** Empty when the page never reported a title. */
+  title: string;
+  host: string;
+  lastVisitMs: number;
+  /** Words searched or asked on this page. */
+  words: string | null;
+  sessionId: string;
+  sessionName: string;
+  /** Search only: how near the page is in meaning, about 0–1. */
+  score?: number;
+  /** A session's pages only: which rule put the page's newest visit here, and the score it rested on. */
+  placedBy?: { rule: 'started-from' | 'same-words' | 'same-topic' | 'same-tab' | 'new'; score: number | null };
+}
+
+export interface HistorySessionPagesRequest {
+  sessionId: string;
+}
+
+export interface HistorySessionPagesResponse {
+  state: HistorySessionsState;
+  /** One row per page, newest visit first. */
+  pages: HistorySessionPageView[];
+}
+
+export interface HistorySessionsSearchRequest {
+  query: string;
+  limit?: number;
+}
+
+export interface HistorySessionsSearchResponse {
+  state: HistorySessionsState;
+  /** Nearest in meaning first, one row per page. */
+  pages: HistorySessionPageView[];
+}
 
 export interface EncryptionStatusResponse {
   enabled: boolean;
@@ -1326,6 +1473,11 @@ export interface ActivityMonitorEvidence {
   hasEstablishedActivitySession?: boolean;
   pageVisible?: boolean;
   pageFocused?: boolean;
+  /**
+   * In front (visible and focused) with input within a reading pause (HAT-737, decision 8): a page
+   * being read keeps counting without the 30-second input rule. Absent from an older page script.
+   */
+  readingInFront?: boolean;
   playbackDetected?: boolean;
   playbackSessionActive?: boolean;
 }
@@ -1452,6 +1604,35 @@ export interface GetTimeSpentRequest {
   startTime: number;
   /** With neither a limit nor a usage type: also each category's time, for Usage by category (HAT-1172). */
   byUsageType?: boolean;
+}
+
+/**
+ * HAT-1478 (HAT-1469): each family day's time per limit, for a limit's Last 7 days. Today is the live
+ * count, as the Usage card's (the devices' reports); an earlier day is counted from the log, each
+ * device's sessions apart and added to the pages', as the devices add each other's.
+ */
+export interface GetUsageByDayRequest {
+  userId?: string;
+  /** Days back, today included: 1 to 31. */
+  days: number;
+}
+
+export interface UsageByDayEntry {
+  dateKey: string;
+  /** The family day's start. */
+  startMs: number;
+  /** Each limit's time that day, as it counted toward the limit (`UsageStatus.usage`). */
+  perRuleMs: Record<string, number>;
+  /**
+   * Each limit's own amount that day, extra time included. 0: no time that day. Absent: no daily
+   * amount (a weekly total alone, or all day).
+   */
+  perRuleLimitMs: Record<string, number>;
+}
+
+/** Oldest first; today last. */
+export interface GetUsageByDayResponse {
+  days: UsageByDayEntry[];
 }
 
 /** A video, episode or page inside a site, or the one row an app is. */
@@ -1786,6 +1967,12 @@ export interface AccessEvaluateResponse {
    */
   familyDowntime?: FamilyDowntimeAdvisory | null;
   /**
+   * For a page asking about itself: the next moment the clock alone could change this answer (allowed
+   * hours, extra time, Block all or a pause ending, a guardian's yes ending, midnight). The page sets
+   * one timer for it, as for Family Downtime (HAT-737, ENG-5). Absent from an older background.
+   */
+  nextChangeMs?: number | null;
+  /**
    * The usage-status script on the asking page is there only because Family Downtime is scheduled:
    * nothing else about this person needs it. The page then keeps its downtime timer and does not
    * poll usage.
@@ -1877,6 +2064,8 @@ export interface GetGroupedEntriesSinceRequest {
   userId?: string;
   inactivityGapMs?: number;
   includeEntries?: boolean;
+  /** Only visits made while the space that is on was on, on this device (HAT-1517, SPC-15). Never sent to the server. */
+  inSpace?: boolean;
 }
 
 export interface GroupedEntryView {
@@ -2363,6 +2552,14 @@ export interface AITextRequest {
   schema?: any;
   /** The capability this request serves (`AI_CAPABILITIES`); its task's model on this device runs it. */
   capability?: string;
+  /**
+   * What the person typed for this request, for the server's check on a child's words (HAT-1502):
+   * '' when they typed nothing. The device's `/ai/textRequest` sends it on to `/usertask/request`;
+   * left out, the server reads the whole request as theirs, page, item details and the tool's
+   * instructions included. The server's own `/ai/textRequest` (Kindredly Apps) ignores it and
+   * checks everything.
+   */
+  typed?: string;
 }
 
 export interface AITextResponse {
@@ -5008,6 +5205,8 @@ export interface GetRankedMatchesForURLRequest {
   url: string;
   itemId?: string;
   targetUserId?: string;
+  /** Only what is saved at this very address: no saved channel, playlist or wider page. */
+  exactOnly?: boolean;
 }
 
 
@@ -5208,6 +5407,12 @@ export interface SaveItemResponse {
    * its next edit against the server's version and not its own clock (offline saves, OFS-14).
    */
   updatedAt?: string;
+  /**
+   * For a copy of something shared (`copyOfFamilyItem`, `copyOfPostAttachment`): false when the person
+   * had the copy already. The details sent were then not saved, and neither was the key they were
+   * encrypted with. An older server leaves it out.
+   */
+  created?: boolean;
 }
 
 export interface ListPermissionsAndReactionsResponse {
@@ -5233,6 +5438,8 @@ export interface ListLibraryRootRequest {
   limit?: number;
   /** This device's copy only, never sent to the server; it carries no permissions (HAT-747). */
   localOnly?: boolean;
+  /** With a space on, the collections directly in it instead of the library's top level (HAT-1517). Never sent to the server. */
+  inSpace?: boolean;
 }
 
 export interface GetItemPathTreeRequest {
@@ -5264,6 +5471,8 @@ export interface ListSharedByUserRequest {
 export interface ListRecentAccessibleByUserRequest {
   userId?: string;
   limit?: number;
+  /** Only what is in the space that is on, on this device (HAT-1517). Never sent to the server. */
+  inSpace?: boolean;
 }
 
 export interface ListCommentsRequest {
@@ -5280,6 +5489,8 @@ export interface RediscoverQueueRequest {
   timeFrameDays?: number,
   showReadLater?: boolean,
   showCollections?: boolean,
+  /** Only what is in the space that is on, on this device (HAT-1517). Never sent to the server. */
+  inSpace?: boolean;
 }
 
 export interface LibraryCleanupCandidatesRequest {
@@ -5554,6 +5765,15 @@ export type ItemQueryMode =
    | 'recent' | 'similar' | 'related' | 'suggestions' | 'inCollection'
 
 export interface ItemQueryFilters {
+  /**
+   * Only what is in the space that is on, on this device (HAT-1517, SPC-5): its collection and
+   * every collection inside it. With no space on it filters nothing.
+   *
+   * CLIENT-LOCAL ONLY: which space is on is kept on the device and the server cannot see what is
+   * in one, so ItemQueryService throws when this is combined with another person's `userId`.
+   */
+  inSpace?: boolean;
+
   // Status filters
   archived?: boolean;
   hidden?: boolean;
@@ -5909,6 +6129,14 @@ export interface OwnerPublishStatus {
   declineReason?: string | null;
   curatedDate?: string | null;
   updatedAt?: string | null;
+  /** The caller may turn it off: they published it, or are an admin of its family. Older servers leave it out. */
+  canUnpublish?: boolean;
+  /**
+   * How a live link differs from its collection, which it follows only when published again:
+   * items `added` since and not in it, items taken out (`removed`) and still in it, and the
+   * `collections` inside, which a link never holds. Older servers leave it out.
+   */
+  changes?: { added: number; removed: number; collections: number };
 }
 
 /** One pending suggestion in a curator's queue: enough to pick it, not the whole row. */
@@ -6175,81 +6403,44 @@ export interface McpRelayConnectionView {
   appVersion?: string;
   /** The name it gave then, like `claude-ai` or `claude-code` (HAT-1071); absent until it has. */
   appName?: string;
+  /**
+   * The adult granted it (HAT-1506): Allow at sign-in, or the token or pairing made in Settings. Until
+   * Remove it connects and changes the library and tasks without asking. False for a connection made
+   * before then, until its one Agree. Absent from a server older than 2026-12-16, and for a
+   * connection made before then whose trust time (HAT-1360) still runs: its next use does not ask.
+   */
+  granted?: boolean;
 }
 
 /**
- * Which Kindredly answers this adult's AI apps (HAT-814, HAT-847), saved as their own user pref
- * `MCP_RELAY_ROUTING_PREF_KEY` and read by the relay on every call.
- * - `askFirst` (default true): an AI app waits for Agree on a Kindredly before its first call.
- *   Off, it connects to the Kindredly used last, without asking.
- * - `device`: `agreed` (default) keeps the Kindredly where Agree was tapped; `recent` follows the
- *   Kindredly used last. With `askFirst` off it is always `recent`.
- * Every way shows the bar with Disconnect on the Kindredly answering.
+ * Sent, with no content, to every stream of an adult none of whose Kindredlys is open when their AI
+ * app calls (HAT-1506). A Companion linked as them opens Kindredly in its browser
+ * (`tset-electron/src/upload/settingsStream.ts`, which spells the same name).
  */
-export interface McpRelayRouting {
-  askFirst: boolean;
-  device: 'agreed' | 'recent';
-}
-
-export const MCP_RELAY_ROUTING_PREF_KEY = 'connectedAiApps.routing';
-
-/** The saved pref as a full `McpRelayRouting`: anything missing or unknown is the default. */
-export function readMcpRelayRouting(value: unknown): McpRelayRouting {
-  const v = (value && typeof value === 'object' ? value : {}) as Partial<McpRelayRouting>;
-  return {askFirst: v.askFirst !== false, device: v.device === 'recent' ? 'recent' : 'agreed'};
-}
+export const MCP_RELAY_OPEN_KINDREDLY_EVENT = 'mcpRelayOpenKindredly';
 
 /**
- * How long an adult trusts one AI app (HAT-1360), chosen on the ask or in Settings: until then it
- * connects without asking, as with `askFirst` off, and everything it changes runs without asking:
- * the library, tasks and family settings, and reading a child's activity. What is refused stays
- * refused. Disconnect ends it.
- * Each AI app's time is its own user pref of the adult's (`mcpRelayAgreedUntilPrefKey`), an ISO
- * time, so a save is one write and two saves never overwrite each other. The relay reads it on
- * every call; the answering Kindredly reads it before asking.
+ * The per-AI-app trust times HAT-1506's grant replaced, each a user pref of the adult's holding an
+ * ISO time: HAT-880's `changes`, HAT-1000's `add` and `edit`, HAT-1163's `connect` and `library`, and
+ * HAT-1360's `trust` (up to a month, covering connecting and every change). Nothing saves one now.
+ * For a connection made before HAT-1506, a live `trust` still lets it connect without asking until it
+ * ends, and grants nothing: the relay reads it, and a Kindredly reads it when a frame carries no
+ * `granted`. Removing an AI app clears them all.
  */
-export const MCP_RELAY_TRUST_PERIODS = ['15m', '2h', '24h', 'week', 'month'] as const;
-export type McpRelayAgreePeriod = (typeof MCP_RELAY_TRUST_PERIODS)[number];
-export const MCP_RELAY_AGREED_KINDS = ['trust'] as const;
-export type McpRelayAgreedKind = (typeof MCP_RELAY_AGREED_KINDS)[number];
-/**
- * Times no longer read, kept so removing an AI app clears them: HAT-880's `changes` (adding,
- * editing and archiving, up to a year), HAT-1000's separate `add` and `edit`, and HAT-1163's
- * `connect` (up to a year) and `library` (up to 2 hours), which HAT-1360 made one `trust` time.
- * Anyone who agreed to one is asked again.
- */
-export const MCP_RELAY_RETIRED_AGREED_KINDS = ['changes', 'add', 'edit', 'connect', 'library'] as const;
+export const MCP_RELAY_RETIRED_AGREED_KINDS = ['changes', 'add', 'edit', 'connect', 'library', 'trust'] as const;
 export type McpRelayRetiredAgreedKind = (typeof MCP_RELAY_RETIRED_AGREED_KINDS)[number];
 
-export function mcpRelayAgreedUntilPrefKey(
-  connectionId: string,
-  kind: McpRelayAgreedKind | McpRelayRetiredAgreedKind,
-): string {
+export function mcpRelayAgreedUntilPrefKey(connectionId: string, kind: McpRelayRetiredAgreedKind): string {
   return `connectedAiApps.agreedUntil.${connectionId}.${kind}`;
 }
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
-const AGREE_PERIOD_MS: Record<McpRelayAgreePeriod, number> = {
-  '15m': 15 * MINUTE_MS,
-  '2h': 2 * HOUR_MS,
-  '24h': 24 * HOUR_MS,
-  week: 7 * 24 * HOUR_MS,
-  month: 30 * 24 * HOUR_MS,
-};
-
 /**
- * The longest a saved time may run, slack included: the time was worked out on the saving device's
- * clock, which can differ from this one's.
+ * The longest a trust time could run, a month, plus a day of slack: it was worked out on the saving
+ * device's clock, which can differ from this one's.
  */
-const LONGEST_AGREED_MS = AGREE_PERIOD_MS.month + 24 * HOUR_MS;
+const LONGEST_AGREED_MS = 31 * 24 * 3600_000;
 
-/** The value to save for `period` from now: when it ends, as an ISO time. */
-export function mcpRelayAgreedUntilValue(period: McpRelayAgreePeriod, now = Date.now()): string {
-  return new Date(now + AGREE_PERIOD_MS[period]).toISOString();
-}
-
-/** Until when (ms) a saved value lets the AI app connect and change things without asking, or null when it must ask. */
+/** Until when (ms) a saved trust time lets the AI app in without asking, or null when it has ended. */
 export function readMcpRelayAgreedUntil(value: unknown, now = Date.now()): number | null {
   const until = typeof value === 'string' ? Date.parse(value) : NaN;
   // Never past the longest choice, so an edited pref cannot make it last for ever.
@@ -6306,6 +6497,12 @@ export interface McpRelayFrame {
    * change nobody hears about. Absent from a server older than 2026-11-25.
    */
   msLeft?: number;
+  /**
+   * The adult granted this AI app (HAT-1506), so the device asks only for a change to a child's
+   * limits, blocks or filters. Absent from a server older than 2026-12-16, and for a connection not
+   * granted yet: the device then reads the older `trust` time instead.
+   */
+  granted?: boolean;
 }
 
 /**

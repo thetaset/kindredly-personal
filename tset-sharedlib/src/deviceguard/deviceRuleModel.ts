@@ -21,7 +21,11 @@
  */
 
 /** The device a ruleset is read on: one of the computers, or an iPhone (IOSC-3). */
-export type RuleSetPlatform = 'macos' | 'windows' | 'linux' | 'ios'
+/**
+ * `android` is read here only by the simulator (HAT-737, AND-3), to decide a phone's ruleset as
+ * Guard's own parser (`DeviceRuleModel.kt`) reads it; Guard decides with its own Kotlin.
+ */
+export type RuleSetPlatform = 'macos' | 'windows' | 'linux' | 'ios' | 'android'
 
 export const ALL_DEVICE_APPS = 'all-device-apps'
 
@@ -149,6 +153,8 @@ export type BrowsersLevel = 'any' | 'withKindredly' | 'lockedDown'
 export type DeviceRuleSet = {
   /** The Browsers setting as a guardian chose it, or absent when nobody did (HAT-1348). */
   browsers?: BrowsersLevel
+  /** The parent's running-out reminder (HAT-737, finding 3); absent from an older compile. */
+  runningOutWarnMs?: number
   version: number
   generatedAt: number
   /**
@@ -206,14 +212,25 @@ export type DeviceRuleSet = {
   checkin?: DeviceCheckin | null
 }
 
-/** Guard's `CompiledBlockAll`. */
-export type DeviceBlockAll = { untilMs: number; appIds: Set<string> }
+/** Guard's `CompiledBlockAll`. `everything`: a guardian chose Everything (HAT-1578). */
+export type DeviceBlockAll = { untilMs: number; appIds: Set<string>; everything?: boolean }
 
 /** Guard's `CompiledCheckin`. `self`: the child checks in; `guardian`: a parent does. */
 export type DeviceCheckin = { mode: 'self' | 'guardian'; releasedUntilMs: number; appIds: Set<string> }
 
 export function blockAllActiveAt(blockAll: DeviceBlockAll | null | undefined, nowMs: number): boolean {
   return !!blockAll && (blockAll.untilMs === 0 || nowMs < blockAll.untilMs)
+}
+
+/**
+ * Whether Block all names one of the app's packages. Everything (HAT-1578) leaves a computer's browser
+ * with Kindredly in it to Kindredly, which closes every page there; Guard has no such browsers.
+ */
+export function blockAllCloses(blockAll: DeviceBlockAll, pkgs: readonly string[], kindredlyBrowsers?: ReadonlySet<string>): boolean {
+  const named = pkgs.filter((pkg) => blockAll.appIds.has(pkg))
+  if (!named.length) return false
+  if (!blockAll.everything || !kindredlyBrowsers?.size) return true
+  return named.some((pkg) => !kindredlyBrowsers.has(pkg))
 }
 
 /** Holding until today's is done; the release lasts until the check-in's reset, so this needs only the clock. */
@@ -227,7 +244,8 @@ export function parseBlockAll(value: unknown, platform?: RuleSetPlatform): Devic
   const appIds = stringSet(value.appIds, platform)
   const untilMs = Number(value.untilMs)
   if (!appIds.size) return null
-  return { untilMs: Number.isFinite(untilMs) && untilMs > 0 ? untilMs : 0, appIds }
+  const ends = { untilMs: Number.isFinite(untilMs) && untilMs > 0 ? untilMs : 0, appIds }
+  return value.everything === true ? { ...ends, everything: true } : ends
 }
 
 export function parseCheckin(value: unknown, platform?: RuleSetPlatform): DeviceCheckin | null {
@@ -322,15 +340,17 @@ export function restrictionsPauseActiveAt(pause: DeviceRestrictionsPause | null 
 /** Prefixes that name this device family, and so are noise in front of a local app id. */
 const COMPUTER_PREFIXES = ['macos:', 'windows:', 'linux:']
 const IPHONE_PREFIXES = ['ios:']
+const ANDROID_PREFIXES = ['android:']
 
 /**
  * `macos:com.foo` -> `com.foo` on a computer (absent `platform` is a computer, as callers written
- * before the iPhone are), `ios:selection:1` -> `selection:1` on an iPhone. `steam:730` and
- * `android:com.foo` pass through untouched.
+ * before the iPhone are), `ios:selection:1` -> `selection:1` on an iPhone, `android:com.foo` ->
+ * `com.foo` on an Android phone. Any other platform's prefix, `steam:730` included, passes through.
  */
 export function normalizePkg(id: unknown, platform?: RuleSetPlatform): string {
   const raw = String(id ?? '').trim()
-  for (const prefix of platform === 'ios' ? IPHONE_PREFIXES : COMPUTER_PREFIXES) {
+  const prefixes = platform === 'ios' ? IPHONE_PREFIXES : platform === 'android' ? ANDROID_PREFIXES : COMPUTER_PREFIXES
+  for (const prefix of prefixes) {
     if (raw.startsWith(prefix)) return raw.slice(prefix.length)
   }
   return raw
@@ -583,5 +603,6 @@ export function parseRuleSet(value: unknown, platform: RuleSetPlatform): DeviceR
     ...(value.browsers === 'any' || value.browsers === 'withKindredly' || value.browsers === 'lockedDown'
       ? { browsers: value.browsers as BrowsersLevel }
       : {}),
+    ...(typeof value.runningOutWarnMs === 'number' && value.runningOutWarnMs > 0 ? { runningOutWarnMs: value.runningOutWarnMs } : {}),
   }
 }

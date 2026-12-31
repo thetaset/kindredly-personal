@@ -31,6 +31,7 @@ export const HOME_COPY_MAX_CHIPS = 24;
 export const HOME_COPY_MAX_PINNED = 30;
 export const HOME_COPY_MAX_RECENT = 12;
 export const HOME_COPY_MAX_QUICKBAR = 12;
+export const HOME_COPY_MAX_SPACES = 20;
 
 export type HomeCopyWallpaperTone = "dark" | "mid" | "light" | "none";
 
@@ -52,11 +53,26 @@ export type HomeCopyChip = {
 export type HomeCopyPinned = {
   id: string;
   title: string;
-  /** The item type's Bootstrap icon name (`folder`, `link-45deg`), drawn on the picture. */
+  /** The item type's Bootstrap icon name (`film`, `link-45deg`), drawn on the picture; not on a collection's. */
   icon: string | null;
+  /** A collection: its picture is the top of a stack of cards, as on the web Home (HAT-1556). */
+  collection: boolean;
   to: string | null;
   /** A file name beside the copy, or null for no picture. */
   thumb: string | null;
+};
+
+/**
+ * The person's spaces, for the chip in Home's field that names the one that is on and switches it
+ * (HAT-1517). The phone shows the choices in its own menu and sends back the id tapped.
+ */
+export type HomeCopySpaces = {
+  /** The chip's words: the space that is on, or "Everything". */
+  label: string;
+  /** The colour of the space that is on, as a CSS hex colour (`#7fc8a9`); null for none. */
+  color: string | null;
+  /** The menu's rows, Everything first with an empty id. `on`: the one that is on now. */
+  choices: { id: string; name: string; on: boolean }[];
 };
 
 export type HomeCopy = {
@@ -75,6 +91,10 @@ export type HomeCopy = {
   searchPlaceholder: string;
   /** Kinbot can take what is typed: the field offers Ask Kinbot (HAT-1128). */
   canAsk: boolean;
+  /** The words in the browser's address field: they name the space that is on (HAT-1517). */
+  addressPlaceholder: string;
+  /** Null when the person has no space, or spaces are not offered: Home shows no chip. */
+  spaces: HomeCopySpaces | null;
   /**
    * `tone` is how bright the picture is, as Home.vue measures it (`wallpaperTone.ts`), so the glass
    * over it takes the same tint; "none" when there is no picture.
@@ -138,6 +158,7 @@ export function normalizeHomeCopy(raw: unknown): HomeCopy | null {
         id,
         title,
         icon: text(item?.icon, 60) || null,
+        collection: item?.collection === true,
         to: route(item?.to),
         thumb: text(item?.thumb, 120) || null,
       });
@@ -151,6 +172,21 @@ export function normalizeHomeCopy(raw: unknown): HomeCopy | null {
     ? { collectionId: text(input.quickbar?.collectionId, 100) || null, items: quickbarItems }
     : null;
 
+  const choices: HomeCopySpaces["choices"] = [];
+  for (const choice of Array.isArray(input.spaces?.choices) ? input.spaces.choices : []) {
+    if (choices.length >= HOME_COPY_MAX_SPACES + 1) break;
+    const name = text(choice?.name, 40);
+    if (!name) continue;
+    choices.push({ id: text(choice?.id, 100), name, on: choice?.on === true });
+  }
+  const spacesLabel = text(input.spaces?.label, 40);
+  const spacesColor = text(input.spaces?.color, 9);
+  // A chip with nothing to switch to is not drawn: Everything and at least one space.
+  const spaces: HomeCopySpaces | null =
+    spacesLabel && choices.length >= 2
+      ? { label: spacesLabel, color: /^#[0-9a-fA-F]{6}$/.test(spacesColor) ? spacesColor : null, choices }
+      : null;
+
   return {
     v: HOME_COPY_VERSION,
     userId,
@@ -158,8 +194,10 @@ export function normalizeHomeCopy(raw: unknown): HomeCopy | null {
     nativeHome: input.nativeHome === true,
     theme: input.theme === "dark" ? "dark" : "light",
     bigAndSimple: input.bigAndSimple === true,
-    searchPlaceholder: text(input.searchPlaceholder, 40) || "Search",
+    searchPlaceholder: text(input.searchPlaceholder, 80) || "Search",
     canAsk: input.canAsk === true,
+    addressPlaceholder: text(input.addressPlaceholder, 80) || "Search or enter address",
+    spaces,
     wallpaper: {
       color: text(input.wallpaper?.color, 40),
       image: text(input.wallpaper?.image, 120) || null,

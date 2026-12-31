@@ -1,1 +1,0 @@
-import{a as e,aR as i}from"./appHandoffGuestDy_V62D1.js";function c(n=Date.now()){var o,a;const t=(a=(o=e.account)==null?void 0:o.options)==null?void 0:a.familyTimeZone;return i(n,t??null)}export{c as p};

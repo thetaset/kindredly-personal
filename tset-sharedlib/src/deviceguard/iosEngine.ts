@@ -9,5 +9,5 @@ export { planForIphone } from './iosPlan'
 
 export function companionPlan(input: IosPlanInput): IosPlanWithWords {
   const labels = Object.fromEntries((input.installedApps ?? []).map((app) => [app.pkg, app.label]))
-  return withShieldWords(planForIphone(input), labels)
+  return withShieldWords(planForIphone(input), labels, input.locale)
 }

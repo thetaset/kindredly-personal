@@ -475,6 +475,18 @@ const config = {
     requireAuth: process.env.MODEL_STORAGE_REQUIRE_AUTH === 'true',
   },
 
+  /**
+   * The website's own request logs (ADP-2), which its hosting already writes: the admin console
+   * counts weekly visits from them. Named only in the cloud; empty elsewhere, where no visits show.
+   * `prefix` runs up to the date in a file's name.
+   */
+  websiteLogs: {
+    bucket: process.env.WEBSITE_LOG_BUCKET || '',
+    prefix: process.env.WEBSITE_LOG_PREFIX || '',
+    region: process.env.WEBSITE_LOG_REGION || process.env.AWS_REGION || 'us-west-2',
+    host: process.env.WEBSITE_LOG_HOST || 'kindredly.ai',
+  },
+
   stripe: {
     secret: process.env.STRIPE_SECRET_KEY || '',
     publishableKey: process.env.STRIPE_PUBLISHABLE_KEY || '',

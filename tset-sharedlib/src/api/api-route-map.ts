@@ -8,6 +8,12 @@ import type {
 } from "../restrictions/familyDowntime";
 import type { AdditionalLink, ItemFeed, SiteStyleEntryV1 } from "../types/item.types";
 import type { FindWorkRequest, FindWorkResponse } from "../types/work.types";
+import type {
+  ReadSharedLinksResponse,
+  SearchSharedLinksResponse,
+  SharedLinksChangesRequest,
+  SharedLinksChangesResponse,
+} from "../types/shared-links.types";
 import type { PostMedia } from "../reddit-media.utils";
 import type { AiImageCredits } from "../ai-image-credits";
 import type { OwnAiProviderId, OwnAiStatusView } from "../own-ai";
@@ -270,10 +276,21 @@ import type {
   SaveMetaTempRequest,
   SearchHistoryRequest,
   SearchHistoryResponse,
+  HistorySessionsListRequest,
+  HistorySessionsListResponse,
+  HistorySessionPagesRequest,
+  HistorySessionPagesResponse,
+  HistorySessionsSearchRequest,
+  HistorySessionsSearchResponse,
   SearchMainRequest,
   SearchPlace,
   PinnedSearch,
   PinnedSearchesPref,
+  ActiveSpace,
+  Space,
+  SpaceCreateRequest,
+  SpaceListResponse,
+  SpaceUpdateRequest,
   SignInRequest,
   AuthResponse,
   StandaloneAppBootstrapRequest,
@@ -468,6 +485,7 @@ import type { LessonGenRequest, LessonGenResponse, LessonGradeRequest, LessonGra
 import type { AiAppPendingPermission, McpRelaySealedEnvelope, McpRelayPairingRedeemed, McpUploadClaim, McpUploadPageView, McpUploadStatus, McpUploadView } from "./mcp-relay.types";
 import type { DeviceFolderHostView, DeviceFolderIceServer, DeviceFolderListItem, DeviceFolderRelayState, DeviceFolderRefusalReason, DeviceFolderSealedFrame, DeviceFolderSearchRefusal, DeviceFolderSearchResult, DeviceFolderPerson, DeviceFolderShareRequest, DeviceFolderSharing, DeviceFolderSort, DeviceFolderUpdateRequest, DeviceFolderView } from "./device-folders.types";
 import type { HtmlFileCheckResult, HtmlFileScan } from "../types/html-file.types";
+import type { LibraryCheckRequest, LibraryCheckResult } from "../types/library-check.types";
 import type {
   TrackImproveRequest,
   TrackImproveResponse,
@@ -553,10 +571,10 @@ import type {
 import type {EduValue} from '../shared.types';
 import type {ArticleAnalyzeRequest, ArticleAnalyzeResponse} from '../types/articleTrust.types';
 import type {CheckpointRelease, CheckpointTaskGateStatus} from '../types/usage-limits.types';
-import type {EarnAccessOpening, EarnAccessRule, EarnAccessStatus} from '../types/earn-access.types';
+import type {EarnAccessHold, EarnAccessOpening, EarnAccessRule, EarnAccessStatus} from '../types/earn-access.types';
 import type { PageNoteReadResult, PageNoteReminder, PageNoteSaveRequest, PageNoteSaveResult, PageNoteSummary, PageNotesForUrl } from '../pageNote.utils';
 import type {TaskCompletionStatus} from '../types/task.types';
-import type {ArtifactDeleteRequest, ArtifactDeleteResponse, ContinueListRequest, ContinueListResponse, ContinueRecordRequest, ContinueRecordResponse, ContinueRemoveRequest, ContinueRemoveResponse, ArtifactGetRequest, ArtifactGetResponse, ArtifactListRequest, ArtifactListResponse, ArtifactSyncPendingRequest, ArtifactSyncPendingResponse, ArtifactUpsertRequest, ArtifactUpsertResponse, GetClassificationEvalProgramStatusRequest, GetClassificationEvalProgramStatusResponse, GetGroupedEntriesSinceRequest, GetGroupedEntriesSinceResponse, PlatformAlertReceiverView, GetSessionSummarySnapshotRequest, GetSessionSummarySnapshotResponse, GetTimeSpentRequest, GetTimeSpentResponse, GetTopicAttentionRequest, GetTopicAttentionResponse, GetUsageInsightsReportRequest, GetUsageInsightsReportResponse, GetUsageSessionsSinceRequest, GetUsageSessionsSinceResponse, InvalidateActivityMonitorsRequest, InvalidateActivityMonitorsResponse, LearnedClassifierArtifact, ReportClassificationIssueRequest, ReportClassificationIssueResponse, SaveUserActivityLogResponse, UploadClassificationDatasetSamplesRequest, UploadClassificationDatasetSamplesResponse, UploadImageClassificationSamplesRequest, UploadImageClassificationSamplesResponse, UsageLogCollapseMode, UserActivityLogListResponse, SharePagesRequest, SharePagesResponse, SharePagesNowResponse} from './api-types';
+import type {ArtifactDeleteRequest, ArtifactDeleteResponse, ContinueListRequest, ContinueListResponse, ContinueRecordRequest, ContinueRecordResponse, ContinueRemoveRequest, ContinueRemoveResponse, ArtifactGetRequest, ArtifactGetResponse, ArtifactListRequest, ArtifactListResponse, ArtifactSyncPendingRequest, ArtifactSyncPendingResponse, ArtifactUpsertRequest, ArtifactUpsertResponse, GetClassificationEvalProgramStatusRequest, GetClassificationEvalProgramStatusResponse, GetGroupedEntriesSinceRequest, GetGroupedEntriesSinceResponse, PlatformAlertReceiverView, GetSessionSummarySnapshotRequest, GetSessionSummarySnapshotResponse, GetTimeSpentRequest, GetTimeSpentResponse, GetUsageByDayRequest, GetUsageByDayResponse, GetTopicAttentionRequest, GetTopicAttentionResponse, GetUsageInsightsReportRequest, GetUsageInsightsReportResponse, GetUsageSessionsSinceRequest, GetUsageSessionsSinceResponse, InvalidateActivityMonitorsRequest, InvalidateActivityMonitorsResponse, LearnedClassifierArtifact, ReportClassificationIssueRequest, ReportClassificationIssueResponse, SaveUserActivityLogResponse, UploadClassificationDatasetSamplesRequest, UploadClassificationDatasetSamplesResponse, UploadImageClassificationSamplesRequest, UploadImageClassificationSamplesResponse, UsageLogCollapseMode, UserActivityLogListResponse, SharePagesRequest, SharePagesResponse, SharePagesNowResponse} from './api-types';
 
 /** Queue widths as the classifier currently has them, with the build's defaults alongside. */
 export type ImageClassifyQueueWidths = {
@@ -1076,7 +1094,9 @@ export interface ApiRouteMap {
     // `userId`: an admin asking about one child (AI Usage lists each child's checks left). The
     // server resolves it with `getTargetUserId` and refuses anyone but that child or an admin.
     request: { userId?: string };
-    response: { enabled: boolean; remainingThisWeek: number | null };
+    // `enabled`: AI auto approval of sites. `categoryCheck`: the AI category check (HAT-1579), absent
+    // from a server older than it. They share one weekly count, given when either is on.
+    response: { enabled: boolean; categoryCheck?: boolean; remainingThisWeek: number | null };
   };
   "/account/content/getTermDict": {
     request: { key: string };
@@ -1193,6 +1213,20 @@ export interface ApiRouteMap {
   "/familyDowntime/state": {
     request: {};
     response: { view: FamilyDowntimeView | null };
+  };
+
+  // A dev build's clock for what the limits read (HAT-1482): read it, or set it with `offsetMs` (how far
+  // ahead of the real time; 0 is the real time). Registered only in a dev build.
+  "/dev/clock": {
+    request: { offsetMs?: number };
+    response: { offsetMs: number; nowMs: number; measuredSkewMs: number };
+  };
+  // A dev build's minutes already used today, per limit (HAT-1495, RAC-2): read them, or set them with
+  // `minutes` ({ ruleId: minutes }, every value 0 ends them). Counted as one more device's report, never
+  // logged or uploaded. Registered only in a dev build.
+  "/dev/minutesUsed": {
+    request: { minutes?: Record<string, number>; name?: string };
+    response: { dateKey: string; name: string | null; perRuleMs: Record<string, number> };
   };
 
   // RefState: generic state storage with optional client-side encryption
@@ -1413,6 +1447,10 @@ export interface ApiRouteMap {
     request: GetTimeSpentRequest;
     response: GetTimeSpentResponse;
   };
+  "/activity/usageByDay": {
+    request: GetUsageByDayRequest;
+    response: GetUsageByDayResponse;
+  };
   "/activity/lookupChannelNames": {
     request: { channelIds: string[] };
     response: { names: Record<string, string> };
@@ -1580,6 +1618,22 @@ export interface ApiRouteMap {
   "/admin/user/stats": {
     request: {};
     response: { total: number; active7: number; active30: number; new30: number; disabled: number };
+  };
+  /**
+   * New families by the week they signed up (Monday, UTC), newest first, and how far they got (ADP-1).
+   * Each count is a part of the one before it.
+   *
+   * `visits`: visits to the website that week, counted from its own request logs (ADP-2); null while
+   * the week is still being counted, and where `websiteVisits` is `off` (no logs on this server) or
+   * `unread` (the logs could not be read). A server from before ADP-2 sends neither.
+   */
+  "/admin/signup/steps": {
+    request: {};
+    response: {
+      weeks: Array<{ weekStart: string; families: number; withChild: number; childSignedIn: number; childSeenLater: number; visits?: number | null }>;
+      countedAt: string;
+      websiteVisits?: 'off' | 'unread' | 'counting' | 'counted';
+    };
   };
   /** Clients seen in each window, per app, platform and version; `seen` lines up with `windowsDays` (HAT-802). */
   "/admin/clients/seen": {
@@ -3398,7 +3452,8 @@ export interface ApiRouteMap {
   };
   /**
    * DCP-27: a linked device's sealed app-time report and its pull of the child's other devices' in
-   * one call. Device token only; the child and the device come from the token.
+   * one call; the child and the device come from the token. DCP-9: a signed-in browser reports its own
+   * web time the same way, filed as `web_<clientId>` from its `tsclientid` header.
    */
   "/companion/usage/sync": {
     request: DeviceUsageSyncRequest;
@@ -3732,10 +3787,11 @@ export interface ApiRouteMap {
   "/content/getBlockPageReason": {
     request: { srcType?: string; srcId?: string; ts?: number; url?: string | null };
     /**
-     * `earnAccessRuleId`: the Earn access rule behind an `earn-access-pending` block (HAT-836).
+     * `earnAccessRuleId`: the Earn access rule behind an `earn-access-pending` block (HAT-836), and
+     * `earnAccessHolds` what it holds, so the page names it in its first frame ("Games are locked").
      * `usageRuleId`: the time limit behind a time block (HAT-972).
      */
-    response: { reasonCode: ReasonCode | null; earnAccessRuleId?: string | null; usageRuleId?: string | null };
+    response: { reasonCode: ReasonCode | null; earnAccessRuleId?: string | null; earnAccessHolds?: EarnAccessHold[] | null; usageRuleId?: string | null };
   };
   "/content/getLoggedBlockingEntry": {
     request: { url: string; srcType?: string; srcId?: string; ts?: number };
@@ -4097,6 +4153,11 @@ export interface ApiRouteMap {
   "/content/htmlFileCheck": {
     request: HtmlFileScan;
     response: HtmlFileCheckResult;
+  };
+  /** Background only (HAT-1477): whether a child may read a book, PDF, note or file's words, by their own filtering. */
+  "/content/libraryCheck": {
+    request: LibraryCheckRequest;
+    response: LibraryCheckResult;
   };
   /**
    * Background only (HAT-806): a video frame cut from a screenshot of the sender's tab and checked like
@@ -4620,6 +4681,11 @@ export interface ApiRouteMap {
     };
     response: FeedListResponse;
   };
+  /** The signed-in person's own feed, always: links and words only, for Search (HAT-1539). */
+  "/feed/sharedLinks/changes": {
+    request: SharedLinksChangesRequest;
+    response: SharedLinksChangesResponse;
+  };
   "/feed/sharedFeedback/list": {
     request: SharedFeedbackFeedListRequest;
     response: SharedFeedbackFeedListResponse;
@@ -5034,7 +5100,7 @@ export interface ApiRouteMap {
    * Local index only (bg handler); keyed by the raw facet key, never a display label.
    */
   "/item/facetCounts": {
-    request: { dimension: "type" | "usage" | "status" };
+    request: { dimension: "type" | "usage" | "status"; inSpace?: boolean };
     response: Record<string, number>;
   };
   "/item/rediscover": {
@@ -5094,6 +5160,10 @@ export interface ApiRouteMap {
       permission: PermissionType;
       notInLibrary?: boolean;
       forceViewerForCrossAccount?: boolean;
+      /** Something else tells them, such as the post it is in. */
+      skipNotification?: boolean;
+      /** A post gives it, so taking a friend off the post takes it back (CRF-15). */
+      viaPost?: boolean;
     };
     response: { shared: number; users: string[] };
   };
@@ -5566,9 +5636,13 @@ export interface ApiRouteMap {
     request: { front?: boolean };
     response: McpRelaySessionView[];
   };
-  /** Agree: the Kindredly making this request becomes the only one that answers the AI app. */
+  /**
+   * Agree: the Kindredly making this request answers the AI app. `grant` (HAT-1506): this Agree
+   * allows the AI app until Remove. A Kindredly older than that sends none, and its Agree lasts as
+   * its own bar says.
+   */
   "/mcpRelay/session/agree": {
-    request: { connectionId: string };
+    request: { connectionId: string; grant?: boolean };
     response: { agreed: boolean };
   };
   "/mcpRelay/session/deny": {
@@ -6049,7 +6123,12 @@ export interface ApiRouteMap {
   };
   "/search/main": { request: SearchMainRequest; response: ItemInfoView[] };
   "/search/autocomplete": {
-    request: { query: string; userId?: string; place?: SearchPlace };
+    request: { query: string; userId?: string; place?: SearchPlace; inSpace?: boolean };
+    response: any[];
+  };
+  /** Home's Recent items (HAT-1545): new items and recently opened ones, newest first; bg handler only. */
+  "/search/homeRecent": {
+    request: { inSpace?: boolean };
     response: any[];
   };
   "/search/browser-address-autocomplete": {
@@ -6064,6 +6143,29 @@ export interface ApiRouteMap {
   "/search/history": {
     request: SearchHistoryRequest;
     response: SearchHistoryResponse;
+  };
+  /** Links shared in posts, from this device's own list (HAT-1539); bg handlers only. */
+  "/search/sharedLinks": {
+    request: { query: string };
+    response: SearchSharedLinksResponse;
+  };
+  /** One step of bringing that list up to date; asked for while Search is open. */
+  "/search/sharedLinks/read": {
+    request: Record<string, never>;
+    response: ReadSharedLinksResponse;
+  };
+  /** Topic sessions from the person's own history, for Recent history (HAT-1476); bg handlers only. */
+  "/historySessions/list": {
+    request: HistorySessionsListRequest;
+    response: HistorySessionsListResponse;
+  };
+  "/historySessions/pages": {
+    request: HistorySessionPagesRequest;
+    response: HistorySessionPagesResponse;
+  };
+  "/historySessions/search": {
+    request: HistorySessionsSearchRequest;
+    response: HistorySessionsSearchResponse;
   };
   "/search/embedded": { request: any; response: any };
   "/search/status": { request: {}; response: { indexRebuilding: boolean } };
@@ -6249,6 +6351,13 @@ export interface ApiRouteMap {
     request: { pref: PinnedSearchesPref | null };
     response: { searches: PinnedSearch[] };
   };
+  // Spaces (HAT-1517, SPC-1): the person's own list, encrypted on this device, and the one that is on here.
+  "/space/list": { request: { refresh?: boolean }; response: SpaceListResponse };
+  "/space/create": { request: SpaceCreateRequest; response: { space: Space } };
+  "/space/update": { request: SpaceUpdateRequest; response: { space: Space } };
+  // Removes the setup only: the space's collection and everything in it stay.
+  "/space/remove": { request: { spaceId: string }; response: SpaceListResponse };
+  "/space/setActive": { request: { spaceId: string | null }; response: { active: ActiveSpace | null } };
   "/access/evaluate": {
     request: AccessEvaluateRequest;
     response: AccessEvaluateResponse;

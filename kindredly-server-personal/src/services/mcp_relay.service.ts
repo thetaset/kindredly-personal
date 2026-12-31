@@ -15,10 +15,14 @@
  *   5. One of that adult's devices is open, takes relay calls, and is signed in as them: a device
  *      switched to someone else replies `notHere`
  *
- * One Kindredly answers an AI app at a time (HAT-814, `mcp_relay_session.ts`): the one where the
- * adult tapped Agree. With no session a call puts the ask up on every Kindredly they have open and
- * waits up to 45 s. A tool list never asks (HAT-1071): a Claude chat lists the tools as it opens,
- * and the protocol lists them itself meanwhile, so an ask always comes with the call it is for.
+ * One grant per AI app (HAT-1506): Allow at sign-in, or the token or pairing made in Settings, lets
+ * it in until Remove, and the Kindredly used last answers (HAT-847), holding the session so its bar
+ * shows (HAT-814, `mcp_relay_session.ts`). A connection made before then asks once: its call puts
+ * the ask up on every Kindredly the adult has open and waits up to 45 s, and Agree grants it. A tool
+ * list never asks (HAT-1071): a Claude chat lists the tools as it opens, and the protocol lists them
+ * itself meanwhile, so an ask always comes with the call it is for. With no Kindredly open, the
+ * adult's phone gets a push and a Companion linked as them opens Kindredly, and the call waits a
+ * little for one to answer.
  *
  * How a call travels between server processes:
  *   - the frame goes out on `mcpRelay:frames`; the process holding the device's stream writes it and
@@ -41,20 +45,18 @@ import {getEventBus, getKeyValueStore} from '@/base/runtime.factory';
 import type {EventBus} from '@/base/event_bus';
 import type {KeyValueStore} from '@/base/kv_store';
 import SSEManager from '@/services/sse.manager';
+import NotificationService from '@/services/notification.service';
+import {container} from '@/inversify.config';
+import {UserPrefKeys} from '@/db/user_pref.repo';
+import {NotificationMethod, NotificationType} from '@/typing/enum_strings';
 import {ASK_WAIT_MS, McpRelaySessions} from '@/services/mcp_relay_session';
 import {UserType} from 'tset-sharedlib/shared.types';
-import {
-  MCP_RELAY_ROUTING_PREF_KEY,
-  mcpRelayAgreedUntilPrefKey,
-  readMcpRelayAgreedUntil,
-  readMcpRelayRouting,
-} from 'tset-sharedlib/api';
+import {MCP_RELAY_OPEN_KINDREDLY_EVENT, mcpRelayAgreedUntilPrefKey, readMcpRelayAgreedUntil} from 'tset-sharedlib/api';
 import type {
   McpRelayConnectionView,
   McpRelayFrame,
   McpRelayPairingRedeemed,
   McpRelayReplyRequest,
-  McpRelayRouting,
   McpRelaySealedEnvelope,
   McpRelaySealedFrame,
   McpRelaySessionView,
@@ -82,6 +84,15 @@ const DELIVERY_WAIT_MS = 1_000;
 const ANSWERER_TTL_SEC = 7 * 24 * 3600;
 /** A person copies the pairing code between two programs, so it lasts ten minutes, once. */
 const PAIRING_TTL_SEC = 10 * 60;
+/** No Kindredly open (HAT-1506): how long a call waits, after the nudge, for one to start answering. */
+const OPEN_WAIT_MS = 40_000;
+/** Left of the call's deadline after that wait, to run it on the Kindredly that opened. */
+const OPEN_RUN_MARGIN_MS = 15_000;
+const ANSWERER_POLL_MS = 500;
+/** The adult is asked to open Kindredly at most this often per AI app, so a retry sends no second push. */
+const NUDGE_EVERY_SEC = 2 * 60;
+const PUSH_NEEDS_KINDREDLY_OPEN = 'An AI app needs Kindredly open.';
+const PUSH_AI_APP_WAITING = 'An AI app is waiting for you in Kindredly.';
 const PUBLIC_KEY_PATTERN = /^[A-Za-z0-9_-]{80,100}$/;
 
 export type McpRelayRefusal =
@@ -106,7 +117,8 @@ export const MCP_RELAY_REFUSAL_TEXT: Record<McpRelayRefusal, string> = {
   switch_off:
     "Connected AI apps is turned off for this family. An adult can turn it on in Kindredly's settings. Do not retry.",
   not_adult: 'This connection does not belong to an adult in the family, so it cannot be used. Do not retry.',
-  not_connected: "Kindredly is not open on any of this person's devices. Ask them to open Kindredly, then try again.",
+  not_connected:
+    "Kindredly is not open on any of this person's devices. Kindredly sends their phone a notification; ask them to open Kindredly, then try again.",
   other_person:
     "Kindredly is open on this person's devices, but signed in as someone else. Ask them to switch back to themselves in Kindredly, then try again.",
   busy: 'Too many requests in a short time. Wait a minute, then try again.',
@@ -168,6 +180,14 @@ const pairingKey = (connectionId: string) => `mcpRelay:pairing:${connectionId}`;
 const redeemKey = (redeemToken: string) => `mcpRelay:redeem:${hashRelayToken(redeemToken)}`;
 /** When the adult last brought this Kindredly to the front: what "used last" means (HAT-847). */
 const answererUsedKey = (clientId: string) => `mcpRelay:answererUsed:${clientId}`;
+/** Set while the adult was just asked to open Kindredly for this AI app (HAT-1506). */
+const nudgeKey = (connectionId: string) => `mcpRelay:nudge:${connectionId}`;
+
+/** The push names nothing: a lock screen is not the place for what an AI app is doing. */
+type PushSender = {
+  canSend: (settings: Record<string, any>, method: string, type: string) => Promise<boolean>;
+  sendPushNotificationToAllUserDevices: (userId: string, n: {title: string; body: string}, data: any) => Promise<any>;
+};
 
 /** What travels to a device: a plaintext call (URL connection) or a sealed one. */
 type OutgoingFrame = Omit<McpRelayFrame, 'frameId' | 'replyTo'> | Omit<McpRelaySealedFrame, 'frameId' | 'replyTo'>;
@@ -181,14 +201,11 @@ type Pending = {
   reject: (error: McpRelayError) => void;
 };
 
-/** `trySession`: the Kindredly with the session did not take the frame. */
-const NOT_DELIVERED = Symbol('notDelivered');
-
 type BusMessage =
   | {type: 'delivered'; frameId: string}
   | {type: 'reply'; frameId: string; userId: string; status: McpRelayReplyRequest['status']; result?: unknown};
 
-function toView(row: McpRelayChannelRow, viewerId: string): McpRelayConnectionView {
+function toView(row: McpRelayChannelRow, viewerId: string, trustRunning = false): McpRelayConnectionView {
   const day = row.lastUsedAt ? new Date(row.lastUsedAt).toISOString().slice(0, 10) : null;
   return {
     _id: row._id,
@@ -200,6 +217,9 @@ function toView(row: McpRelayChannelRow, viewerId: string): McpRelayConnectionVi
     mine: row.userId === viewerId,
     ...(row.clientInfo?.version ? {appVersion: row.clientInfo.version} : {}),
     ...(row.clientInfo?.name ? {appName: row.clientInfo.name} : {}),
+    // Left out while an earlier trust time still runs: the AI app is not allowed until Remove, and
+    // its next use does not ask either, so Settings says neither.
+    ...(row.grantedAt || !trustRunning ? {granted: !!row.grantedAt} : {}),
   };
 }
 
@@ -226,6 +246,9 @@ export default class McpRelayService {
     private readonly bus: EventBus = getEventBus(),
     private readonly sse: SSEManager = SSEManager.getInstance(),
     private readonly userPrefs: Pick<UserPrefRepo, 'getUserPref'> = new UserPrefRepo(),
+    private readonly push: () => PushSender = () => container.resolve(NotificationService),
+    /** How long a call waits for a Kindredly to open after the nudge (HAT-1506). */
+    private readonly openWaitMs: number = OPEN_WAIT_MS,
   ) {}
 
   /** Subscribes this process to the relay's two channels. Called once, when the routes start. */
@@ -305,28 +328,31 @@ export default class McpRelayService {
 
   async listConnections(accountId: string, userId: string): Promise<McpRelayConnectionView[]> {
     if ((await this.status(accountId, userId)).available !== true) return [];
-    return (await this.pruneUnfinished(accountId)).map((row) => toView(row, userId));
+    const rows = await this.pruneUnfinished(accountId);
+    return Promise.all(rows.map(async (row) => toView(row, userId, !row.grantedAt && (await this.trustRunning(row)))));
   }
 
-  /** Which Kindredly answers this adult's AI apps: their own saved choice, default ask first. */
-  private async routing(userId: string): Promise<McpRelayRouting> {
-    try {
-      return readMcpRelayRouting(await this.userPrefs.getUserPref(userId, MCP_RELAY_ROUTING_PREF_KEY));
-    } catch {
-      // Unread is the default, which asks: never connect without asking because a read failed.
-      return readMcpRelayRouting(null);
-    }
-  }
-
-  /** The adult trusts this AI app, so it connects without asking, and that time has not ended (HAT-880, HAT-1360). */
-  private async agreedToConnect(channel: McpRelayChannelRow): Promise<boolean> {
+  /**
+   * A connection made before HAT-1506 that the adult still trusts for a set time (HAT-1360's `trust`
+   * pref): it connects without asking until that time ends, as the adult chose. It is not a grant:
+   * the adult agreed to a time, never to "until Remove", so the frame goes out without `granted` and
+   * the Kindredly that answers reads the same time. Once it ends, the next call asks the one Agree.
+   */
+  private async trustRunning(channel: McpRelayChannelRow): Promise<boolean> {
     try {
       const saved = await this.userPrefs.getUserPref(channel.userId, mcpRelayAgreedUntilPrefKey(channel._id, 'trust'));
       return readMcpRelayAgreedUntil(saved) !== null;
     } catch {
-      // A read that failed asks, as the default does.
+      // A read that failed asks, as a connection not granted does.
       return false;
     }
+  }
+
+  /** Grants the AI app until Remove (HAT-1506). */
+  private async grant(channel: McpRelayChannelRow): Promise<void> {
+    await this.repo.setGrantedAt(channel._id);
+    channel.grantedAt = new Date();
+    relayLog('connection granted', channel._id);
   }
 
   /** A URL connection for an AI app that takes a bearer token. The token is returned once. */
@@ -351,6 +377,8 @@ export default class McpRelayService {
       sealed: false,
       keyHash: hashRelayToken(token),
       wrappedKey: null,
+      // Made by the adult in Settings: that is its grant (HAT-1506).
+      grantedAt: new Date(),
     });
     relayLog('connection created', row._id);
     return {connection: toView(row, userId), token};
@@ -375,6 +403,8 @@ export default class McpRelayService {
       keyHash: null,
       wrappedKey: null,
       oauthClientId,
+      // Made only by the adult's Allow on the sign-in page: that is its grant (HAT-1506).
+      grantedAt: new Date(),
     });
     relayLog('connection created', row._id);
     return row;
@@ -391,7 +421,7 @@ export default class McpRelayService {
     const removed = (await this.repo.deleteWithId(row._id)) === 1;
     if (removed) {
       relayLog('connection removed', row._id);
-      await this.sessions.end(row.userId, row._id, false);
+      await this.sessions.end(row.userId, row._id);
     }
     return removed;
   }
@@ -483,6 +513,8 @@ export default class McpRelayService {
     await this.repo.setWrappedKey(row._id, wrappedKey);
     await this.kv.del(pairingKey(row._id));
     relayLog('pairing finished', row._id);
+    // The adult finished pairing on their own Kindredly: that is its grant (HAT-1506).
+    await this.grant(row);
     return true;
   }
 
@@ -624,89 +656,183 @@ export default class McpRelayService {
   }
   private _sessions: McpRelaySessions | null = null;
 
-  /** Caps, then the Kindredly with the session, asking the adult for one first if there is none. */
+  /**
+   * Caps, then a Kindredly of the adult's. A granted AI app (HAT-1506) never asks: the Kindredly used
+   * last answers. One not granted yet, a connection made before then, asks once first, unless an
+   * Agree or a trust time from before then still stands.
+   */
   private async relayFrame(channel: McpRelayChannelRow, frame: OutgoingFrame): Promise<unknown> {
     const minute = Math.floor(Date.now() / 60_000);
     const rateKey = `mcpRelay:rate:${channel._id}:${minute}`;
     const count = await this.kv.incr(rateKey);
     if (count === 1) await this.kv.expire(rateKey, 120);
     if (count > MAX_CALLS_PER_MINUTE) throw new McpRelayError('busy');
-    if ((this.inFlight.get(channel._id) || 0) >= MAX_IN_FLIGHT_PER_CONNECTION) throw new McpRelayError('busy');
     if (JSON.stringify(frame).length > DOWN_FRAME_MAX_CHARS) throw new McpRelayError('too_large');
 
     this.touchLastUsed(channel._id);
-    this.inFlight.set(channel._id, (this.inFlight.get(channel._id) || 0) + 1);
-    try {
-      const deadline = Date.now() + DEADLINE_MS;
-      const routing = await this.routing(channel.userId);
-      // Trusted for a set time (HAT-880, HAT-1360): this AI app connects as if asking were off, until it ends.
-      const askFirst = routing.askFirst && !(await this.agreedToConnect(channel));
-      // With asking off there is no Kindredly agreed on, so the one used last answers.
-      const followRecent = !askFirst || routing.device === 'recent';
-      let session = await this.sessions.session(channel._id);
-      if (session && !followRecent) {
-        const attempt = await this.trySession(channel, session.clientId, frame, deadline);
-        if (attempt !== NOT_DELIVERED) return attempt;
-        // The Kindredly with the session is gone: the session ends, and the adult is asked again.
-        await this.forgetAnswerer(channel.userId, session.clientId);
-        await this.sessions.end(channel.userId, channel._id, false);
-        session = null;
+    const deadline = Date.now() + DEADLINE_MS;
+    let granted = !!channel.grantedAt;
+    if (!granted && !(await this.trustRunning(channel))) {
+      this.takePlace(channel._id);
+      try {
+        frame = await this.askToGrant(channel, frame, deadline);
+      } finally {
+        this.releasePlace(channel._id);
       }
-      // Agreed already, or asking is off and Disconnect was not the adult's last word: the
-      // Kindredly used last answers (HAT-847).
-      if (session || (!askFirst && !(await this.sessions.askNext(channel._id)))) {
-        return await this.tryRecent(channel, frame, deadline);
-      }
+      // Read again: the ask also ends on an Agree that grants nothing, one made before HAT-1506
+      // or on a Kindredly older than it. Only the row says the adult allowed it until Remove.
+      granted = !!(await this.repo.findById(channel._id))?.grantedAt;
+    }
+    // Said on a granted AI app's every frame, a sealed one too (outside its envelope), so the
+    // device asks only for what a grant does not cover: a child's limits, blocks and filters
+    // (HAT-1506). Without it the device asks as it did before, or reads the trust time.
+    return await this.tryRecentOrOpen(channel, granted ? {...frame, granted: true} : frame, deadline);
+  }
 
-      // A tool list alone never asks (HAT-1071): an AI app lists the tools when a chat opens, so the
-      // ask went up with nothing asked for. The protocol lists the tools itself meanwhile.
-      if (frame.op === 'listTools') {
-        const open = (await this.answerers(channel.userId)).length > 0;
-        throw new McpRelayError(open ? 'awaiting_agree' : 'not_connected');
-      }
-      // Asked even with none open: a Kindredly opened while the call waits shows the ask. It names
-      // the tool, so the adult sees what the call is for; an end-to-end encrypted one cannot.
-      const tool = frame.op === 'callTool' ? String(frame.name || '').toLowerCase() : '';
-      const named = RELAY_TOOL_NAMES.has(tool) ? tool : undefined;
-      const askedHere = await this.sessions.ask(channel.userId, channel._id, named);
-      const answer = await this.sessions.waitForAnswer(channel._id, Math.min(deadline, Date.now() + ASK_WAIT_MS));
-      if (answer === 'denied') throw new McpRelayError('declined');
-      session = await this.sessions.session(channel._id);
-      if (!session) {
-        const openNow = (await this.answerers(channel.userId)).length > 0;
-        throw new McpRelayError(openNow ? 'awaiting_agree' : 'not_connected');
-      }
-      // The call the ask named is the one the adult agreed to (HAT-1360): the device asks no second
-      // time for a library change it makes. Another call that waited on the same ask is not.
-      if (askedHere && named && frame.op === 'callTool') frame = {...frame, agreedOnAsk: true};
-      if (followRecent) return await this.tryRecent(channel, frame, deadline);
-      const attempt = await this.trySession(channel, session.clientId, frame, deadline);
-      if (attempt !== NOT_DELIVERED) return attempt;
-      throw new McpRelayError('not_connected');
+  /**
+   * One of the connection's `MAX_IN_FLIGHT_PER_CONNECTION` places, or `busy` when all are taken. Held
+   * while a frame is out at a Kindredly, or while a call waits for the one Agree. A call waiting for
+   * a Kindredly to open holds none: it runs nothing, and an AI app that sends several calls at once
+   * with none open is told Kindredly is not open, never to slow down.
+   */
+  private takePlace(connectionId: string): void {
+    const held = this.inFlight.get(connectionId) || 0;
+    if (held >= MAX_IN_FLIGHT_PER_CONNECTION) throw new McpRelayError('busy');
+    this.inFlight.set(connectionId, held + 1);
+  }
+
+  private releasePlace(connectionId: string): void {
+    const left = (this.inFlight.get(connectionId) || 1) - 1;
+    if (left > 0) this.inFlight.set(connectionId, left);
+    else this.inFlight.delete(connectionId);
+  }
+
+  /**
+   * The one ask a connection made before HAT-1506 gets, on every Kindredly the adult has open; Agree
+   * grants it (`agreeSession`). Returns the frame to send once agreed, or throws what to tell the AI app.
+   */
+  private async askToGrant(
+    channel: McpRelayChannelRow,
+    frame: OutgoingFrame,
+    deadline: number,
+  ): Promise<OutgoingFrame> {
+    // A session on a connection not granted: the adult agreed before HAT-1506, or on a Kindredly
+    // older than it. That Agree stands for as long as it did then, and grants nothing, so there is
+    // nothing to ask yet; the one Agree is asked once the session has ended.
+    if (await this.sessions.session(channel._id)) return frame;
+    // A tool list alone never asks (HAT-1071): an AI app lists the tools when a chat opens, so the
+    // ask went up with nothing asked for. The protocol lists the tools itself meanwhile.
+    if (frame.op === 'listTools') {
+      const open = (await this.answerers(channel.userId)).length > 0;
+      throw new McpRelayError(open ? 'awaiting_agree' : 'not_connected');
+    }
+    // Asked even with none open: a Kindredly opened while the call waits shows the ask. It names
+    // the tool, so the adult sees what the call is for; an end-to-end encrypted one cannot.
+    const tool = frame.op === 'callTool' ? String(frame.name || '').toLowerCase() : '';
+    const named = RELAY_TOOL_NAMES.has(tool) ? tool : undefined;
+    const askedHere = await this.sessions.ask(channel.userId, channel._id, named);
+    if ((await this.answerers(channel.userId)).length === 0) await this.nudgeOpen(channel);
+    const answer = await this.sessions.waitForAnswer(channel._id, Math.min(deadline, Date.now() + ASK_WAIT_MS));
+    if (answer === 'denied') throw new McpRelayError('declined');
+    if (answer !== 'agreed') {
+      // Nobody answered. A Kindredly that closed stays listed until a frame fails to reach it, so
+      // the count above cannot say none is open: the phone and the Companion are told now. At most
+      // once every two minutes, so one told above is not told twice. With one listed the phone is
+      // not told to open Kindredly, which may be open in front of the adult: it is told one waits.
+      const openNow = (await this.answerers(channel.userId)).length > 0;
+      await this.nudgeOpen(channel, openNow);
+      throw new McpRelayError(openNow ? 'awaiting_agree' : 'not_connected');
+    }
+    // The call the ask named is the one the adult agreed to (HAT-1360): a Kindredly older than
+    // HAT-1506 reads this, and asks no second time for it.
+    return askedHere && named && frame.op === 'callTool' ? {...frame, agreedOnAsk: true} : frame;
+  }
+
+  /**
+   * The Kindredly used last that takes the frame. With none open (HAT-1506), the adult is asked to
+   * open one, and the call waits for one to start answering.
+   */
+  private async tryRecentOrOpen(channel: McpRelayChannelRow, frame: OutgoingFrame, deadline: number): Promise<unknown> {
+    try {
+      return await this.tryRecent(channel, frame, deadline);
+    } catch (error) {
+      if (!(error instanceof McpRelayError) || error.reason !== 'not_connected') throw error;
+      // A tool list never sends the push or waits (HAT-1071): an AI app lists the tools when a chat
+      // opens, with nothing asked for. The protocol lists the tools itself meanwhile. A sealed frame
+      // cannot be told apart from a call, so it waits.
+      if (frame.op === 'listTools') throw error;
+    }
+    await this.nudgeOpen(channel);
+    const until = Math.min(deadline - OPEN_RUN_MARGIN_MS, Date.now() + this.openWaitMs);
+    if (!(await this.waitForOpen(channel.userId, until))) throw new McpRelayError('not_connected');
+    return await this.tryRecent(channel, frame, deadline);
+  }
+
+  /**
+   * One wait per adult in this process, shared by every call that finds no Kindredly open. It looks
+   * until the latest time of the calls that joined it: ended at the first call's time, it told a
+   * call that joined later "not open" before that call's own time was up (HAT-1576).
+   */
+  private readonly openWaits = new Map<string, {until: number; opened: Promise<boolean>}>();
+
+  private async waitForOpen(userId: string, until: number): Promise<boolean> {
+    let wait = this.openWaits.get(userId);
+    if (wait) {
+      wait.until = Math.max(wait.until, until);
+    } else {
+      const started = {until, opened: Promise.resolve(false)};
+      started.opened = this.waitForAnswerer(userId, () => started.until).finally(() => {
+        if (this.openWaits.get(userId) === started) this.openWaits.delete(userId);
+      });
+      this.openWaits.set(userId, started);
+      wait = started;
+    }
+    // A call that joined a wait begun by another leaves at its own time.
+    let timer: NodeJS.Timeout | undefined;
+    const ownTime = new Promise<boolean>((resolve) => (timer = setTimeout(() => resolve(false), until - Date.now())));
+    try {
+      return await Promise.race([wait.opened, ownTime]);
     } finally {
-      const left = (this.inFlight.get(channel._id) || 1) - 1;
-      if (left > 0) this.inFlight.set(channel._id, left);
-      else this.inFlight.delete(channel._id);
+      clearTimeout(timer);
+    }
+  }
+
+  /** Whether one of the adult's Kindredlys takes relay calls by `until()`, read again at each look. */
+  private async waitForAnswerer(userId: string, until: () => number): Promise<boolean> {
+    for (;;) {
+      if ((await this.answerers(userId)).length > 0) return true;
+      if (Date.now() + ANSWERER_POLL_MS > until()) return false;
+      await new Promise((resolve) => setTimeout(resolve, ANSWERER_POLL_MS));
     }
   }
 
   /**
-   * The frame to the Kindredly with the session. Its result, or NOT_DELIVERED when that Kindredly
-   * is gone. Signed in as someone else, it keeps the session: they may switch back.
+   * No Kindredly of the adult's is open (HAT-1506). Their phones get a push that names nothing, and
+   * their streams are told, so a Companion linked as them opens Kindredly in its browser. A child's
+   * Companion holds its stream as the child, so it never hears this. At most once per AI app every
+   * two minutes, so an AI app trying again sends no second push.
+   *
+   * `listed`: an ask went unanswered while a Kindredly is listed as open. It may be open and
+   * waiting for Agree, or closed and not yet forgotten, so the push says what is true of both.
    */
-  private async trySession(
-    channel: McpRelayChannelRow,
-    clientId: string,
-    frame: OutgoingFrame,
-    deadline: number,
-  ): Promise<unknown> {
-    const attempt = await this.tryDevice(channel, clientId, frame, deadline);
-    if (attempt.otherPerson) throw new McpRelayError('other_person');
-    if (!attempt.delivered) return NOT_DELIVERED;
-    await this.sessions.keepAlive(channel._id, clientId);
-    return attempt.result;
+  private async nudgeOpen(channel: McpRelayChannelRow, listed = false): Promise<void> {
+    if (!(await this.kv.setIfAbsent(nudgeKey(channel._id), '1', NUDGE_EVERY_SEC))) return;
+    relayLog('asked to open Kindredly', channel._id);
+    await this.sse.broadcastToUser(channel.userId, MCP_RELAY_OPEN_KINDREDLY_EVENT, {}).catch(() => undefined);
+    try {
+      const sender = this.push();
+      const prefs = await this.userPrefs.getUserPref(channel.userId, UserPrefKeys.notificationSettings);
+      if (!(await sender.canSend(prefs as any, NotificationMethod.push, NotificationType.AI_APP_PERMISSION))) return;
+      await sender.sendPushNotificationToAllUserDevices(
+        channel.userId,
+        {title: 'Kindredly', body: listed ? PUSH_AI_APP_WAITING : PUSH_NEEDS_KINDREDLY_OPEN},
+        // A tap opens Kindredly, which is all the AI app needs: an open Kindredly answers it.
+        {type: 'NAVIGATE_PATH', path: '/', kind: 'AI_APP_OPEN'},
+      );
+    } catch {
+      // A push that could not go out still leaves the AI app told to ask the person to open Kindredly.
+    }
   }
-
   /**
    * The frame to the Kindredly used last that takes it, which then holds the session (HAT-847). One
    * that is gone is forgotten and the next tried; one signed in as someone else is skipped.
@@ -715,28 +841,48 @@ export default class McpRelayService {
     let otherPerson = false;
     for (const clientId of await this.answerers(channel.userId)) {
       if (Date.now() >= deadline) break;
-      const attempt = await this.tryDevice(channel, clientId, frame, deadline);
+      this.takePlace(channel._id);
+      let attempt: Awaited<ReturnType<McpRelayService['tryDevice']>>;
+      try {
+        attempt = await this.tryDevice(channel, clientId, frame, deadline);
+      } finally {
+        this.releasePlace(channel._id);
+      }
       if (attempt.delivered) {
         await this.sessions.place(channel.userId, channel._id, clientId);
         return attempt.result;
       }
-      if (attempt.otherPerson) otherPerson = true;
-      else await this.forgetAnswerer(channel.userId, clientId);
+      if (attempt.otherPerson) {
+        otherPerson = true;
+        continue;
+      }
+      await this.forgetAnswerer(channel.userId, clientId);
+      // No bar stays up for a Kindredly that is gone.
+      if ((await this.sessions.session(channel._id))?.clientId === clientId)
+        await this.sessions.end(channel.userId, channel._id);
     }
     throw new McpRelayError(otherPerson ? 'other_person' : 'not_connected');
   }
 
-  /** Agree on the Kindredly making the request (HAT-814). False when it cannot answer AI apps. */
+  /**
+   * Agree on the Kindredly making the request (HAT-814). False when it cannot answer AI apps.
+   * `grants`: the Kindredly's Agree says "until Remove" (HAT-1506).
+   */
   async agreeSession(
     accountId: string,
     userId: string,
     connectionId: string,
     streamClientId: string,
+    grants: boolean,
   ): Promise<boolean> {
     const row = await this.ownRow(accountId, userId, connectionId);
     if (!row) return false;
     if (!(await this.answerers(userId)).includes(streamClientId)) return false;
     await this.markUsed(streamClientId);
+    // The one Agree a connection made before HAT-1506 asks for grants it, until Remove. Only when
+    // the Kindredly says so (`grants`): one older than HAT-1506 offers "This time only" or a trust
+    // time beside its Agree, and that Agree keeps meaning what its bar says.
+    if (grants && !row.grantedAt) await this.grant(row);
     await this.sessions.agree(userId, row._id, streamClientId);
     relayLog('session agreed', row._id);
     return true;
@@ -749,7 +895,11 @@ export default class McpRelayService {
     return true;
   }
 
-  /** Disconnect, from the Kindredly with the session or any other of the adult's. */
+  /**
+   * Disconnect, from the Kindredly with the session or any other of the adult's. It ends this use only
+   * (HAT-1506, founder 2026-12-16): the grant stays, so the AI app's next call connects again without
+   * asking. Remove is what ends the grant.
+   */
   async endSession(accountId: string, userId: string, connectionId: string): Promise<boolean> {
     const row = await this.ownRow(accountId, userId, connectionId);
     if (!row) return false;

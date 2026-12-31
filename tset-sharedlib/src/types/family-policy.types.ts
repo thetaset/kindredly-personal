@@ -3,6 +3,11 @@ import type { EduValue } from '../content.types';
 export const FAMILY_POLICY_RULE_TARGET_KINDS = [
   'domain',
   'url_prefix',
+  // One page, query and all (HAT-1579): `youtube.com/watch?v=abc` is one video. Only with
+  // `classify` and `block` (UX-143). A kind of its own, not a flag on `url_prefix`: an app from
+  // before it drops a kind it does not know, where it would have ignored the flag and
+  // recategorized, or blocked, every video on YouTube.
+  'page',
   'channel_id',
   'item_id',
   // A catalog (published) item, for a parent's own curation check. Never matched against

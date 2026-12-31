@@ -1,0 +1,1 @@
+import{bJ as o,a as t,bK as i,bL as r}from"./appHandoffGuestCCXnWb_J.js";function s(a=Date.now()){return o(a,n(),r())}function m(a=Date.now()){return o(a,n(),i())}function n(){var a,e;return((e=(a=t.account)==null?void 0:a.options)==null?void 0:e.familyTimeZone)??null}export{m as a,s as p};

@@ -154,6 +154,18 @@ export const DEVICE_SAFETY_FLOOR_STATIC: readonly string[] = [
   'com.android.systemui',
   'android',
   'com.android.settings',
+  // CMP-137: calls and alarms, which "Phone and emergency calls still work." promises through Family
+  // Downtime and Block all's Everything (HAT-1578): the emergency dialer and the in-call screens, and
+  // the Clock apps of stock Android, Pixel, Samsung and OnePlus. Guard also asks the phone which app
+  // shows alarms and which opens the emergency dialer.
+  'com.android.phone',
+  'com.android.emergency',
+  'com.android.incallui',
+  'com.samsung.android.incallui',
+  'com.android.deskclock',
+  'com.google.android.deskclock',
+  'com.sec.android.app.clockpackage',
+  'com.oneplus.deskclock',
 ];
 
 /**

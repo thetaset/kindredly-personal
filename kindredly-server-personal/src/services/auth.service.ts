@@ -154,6 +154,7 @@ class AuthService {
     await this.authValidatorService.validateUserCredentialsForRegistration(userData);
 
     await this._checkEmailExists(userData.email);
+    await this._checkProviderIdFree(userData);
 
     let user: User = null;
 
@@ -193,6 +194,19 @@ class AuthService {
       console.log('Sign-up refused: an account already has this email');
       // Any account holding this email, whatever it signs in with -- an email account, Google or Apple.
       throw new HttpException(400, 'An account with this email already exists. Sign in instead.');
+    }
+  }
+
+  /**
+   * One Google or Apple account signs in one person (SEC-45). The email check above misses someone
+   * whose address at Google changed. Here, before a new family's account row is written.
+   */
+  private async _checkProviderIdFree(userData: CreateUserDto) {
+    if (!userData.loginId) return;
+    const user = await this.users.findByLoginId(userData.loginId, userData.loginType);
+    if (user) {
+      const provider = userData.loginType == LoginType.apple ? 'Apple' : 'Google';
+      throw new HttpException(400, `This ${provider} account already has a Kindredly account. Sign in instead.`);
     }
   }
 
@@ -429,6 +443,11 @@ class AuthService {
   }
   // ROUTE-METHOD
   async createAccountUser(ctx: RequestContext, userData: CreateUserDto) {
+    // A member an admin adds signs in with a username. No Google or Apple check runs here, so a sent
+    // id is only a claim: with it, that person's next sign-in opened this account (SEC-45).
+    userData.loginType = LoginType.internal;
+    userData.loginId = undefined;
+
     userData.username = userData.username.toLowerCase();
     checkUserName(userData.username);
 
@@ -523,8 +542,7 @@ class AuthService {
       updatedAt: nowSt,
       createdAt: nowSt,
       canPublishPublicly: false,
-      // Only an email Google or Apple verified (SEC-26). `/auth/createUser` can name a provider
-      // with no provider check, so the sign-in type alone proves nothing.
+      // Only an email Google or Apple verified (SEC-26).
       verified: assignedLoginType != LoginType.internal && userData?.emailVerified === true,
       plugins: plugins,
       deleted: false,
@@ -864,7 +882,15 @@ class AuthService {
         const subject = 'Account Recovery (Kindredly.ai)';
         const body = RECOVER_ACCOUNT_ACCESS_MSG(user, verification, config);
 
-        sendEmail([user.email], subject, body, MAIN_EMAIL_TEMPLATE);
+        sendEmail(
+          [user.email],
+          subject,
+          body,
+          MAIN_EMAIL_TEMPLATE,
+          [],
+          undefined,
+          'You asked to recover your account.',
+        );
 
         this.logRecoveryEmailForDev({
           flow: 'account-recovery',
@@ -897,7 +923,7 @@ class AuthService {
       const subject = 'Password Reset (Kindredly.ai)';
       const body = RESET_PASSWORD_MSG(user, verification, config);
 
-      sendEmail([user.email], subject, body, MAIN_EMAIL_TEMPLATE);
+      sendEmail([user.email], subject, body, MAIN_EMAIL_TEMPLATE, [], undefined, 'You asked to reset your password.');
 
       this.logRecoveryEmailForDev({
         flow: 'password-reset',

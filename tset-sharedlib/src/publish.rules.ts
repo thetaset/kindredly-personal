@@ -8,6 +8,17 @@
  */
 export const PUBLIC_PUBLISH_MIN_NAME_LENGTH = 6;
 
+/**
+ * Whether a family can turn on a link that anyone can open without signing in. Off since 2026-12-23,
+ * the founder's call (HAT-1557): it puts a readable copy of the family's things on the server for
+ * whoever has the address. The apps leave the choice out and the server refuses it. A link that was
+ * already on keeps opening until its family turns it off. Explore is not this: a curator approves it.
+ */
+export const PUBLIC_LINKS_OFFERED: boolean = false;
+
+/** What the server answers when one is asked for; apps from before the choice was removed show it. */
+export const PUBLIC_LINKS_REFUSED = 'Links that anyone can open are turned off for now. Choose Your family instead.';
+
 export type PublicPublishFields = {
   name?: string | null;
   categories?: string[] | null;

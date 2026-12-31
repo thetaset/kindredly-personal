@@ -104,6 +104,18 @@ export interface UsageStatus {
    * Entertainment's includes Edu-tainment's time past its own amount, as `usage` does.
    */
   byActivity?: Partial<Record<UsageActivityKey, number>>;
+  /**
+   * UDL-6 (HAT-1469): each of the child's devices that reported today, with its part of this limit's
+   * own time and when it reported, as the Usage page counted it. Absent when no device's time counts here.
+   * `unsortedMs`: of `usedMs`, the time no session the device has uploaded yet says anything about, so it
+   * is not in `byActivity` (HAT-1478). Absent when its sessions cover it.
+   */
+  deviceShares?: Array<{ deviceId: string; name: string; usedMs: number; reportedAtMs: number; unsortedMs?: number }>;
+  /**
+   * HAT-1478: by `cmp_<deviceId>`, the same unsorted time as the cache counts it, before the devices'
+   * names are known. `withDeviceShares` moves it onto `deviceShares`; nothing past it reads this.
+   */
+  deviceUnsortedMs?: Record<string, number>;
   timeLeft?: number;
   /**
    * This rule blocks right now. NOT "the time is used up": it is also true outside the allowed
@@ -299,6 +311,11 @@ export interface AccessControlSettings {
   restrictAll?: boolean;
   restrictAllTimeStamp?: number;
   restrictAllExpires?: number;
+  /**
+   * HAT-1578: Block all closes everything, Task-Related apps and Kindredly's own pages too. Absent or
+   * false: websites and every app but Task-Related ones (CMP-Q7). Read only while `restrictAll` is on.
+   */
+  restrictAllEverything?: boolean;
   usageLimitInterventionMode?: InterventionMode;
   defaultInterventionMode?: InterventionMode;
   guidanceModeEnabled?: boolean;

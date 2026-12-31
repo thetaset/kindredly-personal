@@ -44,7 +44,11 @@ function stableJson(value: unknown): string {
   return `{${entries.join(',')}}`;
 }
 
-function settingContent(value: unknown): string {
+/**
+ * A setting as a guardian set it, as text to compare: keys sorted, and without the revision and the
+ * time it was last saved. Undo of a change Kinbot made compares with this too (changeSetUndoPlan.ts).
+ */
+export function settingContent(value: unknown): string {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return stableJson(value);
   const rest: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(value as Record<string, unknown>)) {

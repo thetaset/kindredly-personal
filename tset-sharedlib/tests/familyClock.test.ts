@@ -1,4 +1,12 @@
-import { familyClock, isKnownTimeZone } from '../src/deviceguard/familyClock';
+import {
+  familyClock,
+  familyDayEndMs,
+  familyDayStartDaysBack,
+  familyNextWeekStartMs,
+  familyWeekKey,
+  familyWeekStartMs,
+  isKnownTimeZone,
+} from '../src/deviceguard/familyClock';
 
 /**
  * DCP-16: web limits follow the family timezone. The clock that decides "today", the weekday and
@@ -45,5 +53,22 @@ describe('familyClock', () => {
     expect(isKnownTimeZone('Europe/London')).toBe(true);
     expect(isKnownTimeZone('Mars/Olympus')).toBe(false);
     expect(isKnownTimeZone(null)).toBe(false);
+  });
+
+  // HAT-737, finding 6: the server's day and time, with every instant on this device's clock.
+  it("with this device an hour slow, reads the server's day and time and gives instants on the device's clock", () => {
+    const hour = 60 * 60_000;
+    // The server says Tuesday 2026-09-15 00:30 UTC; this device says Monday 23:30.
+    const c = familyClock(Date.UTC(2026, 8, 14, 23, 30), 'UTC', hour);
+    expect(c).toMatchObject({ dateKey: '2026-09-15', dayOfWeek: 2, msOfDay: 30 * 60_000, skewMs: hour });
+    // The server's midnight, which this device's clock calls 23:00 the day before.
+    expect(c.dayStartMs).toBe(Date.UTC(2026, 8, 14, 23, 0));
+    expect(familyDayEndMs(c)).toBe(Date.UTC(2026, 8, 15, 23, 0) - 1);
+    expect(familyDayStartDaysBack(c, 1)).toBe(Date.UTC(2026, 8, 13, 23, 0));
+    expect(familyWeekStartMs(c)).toBe(Date.UTC(2026, 8, 13, 23, 0));
+    expect(familyNextWeekStartMs(c)).toBe(Date.UTC(2026, 8, 20, 23, 0));
+    expect(familyWeekKey(c)).toBe('2026-09-14');
+    // No difference: the device's own clock, as before.
+    expect(familyClock(Date.UTC(2026, 8, 14, 23, 30), 'UTC', 0)).toEqual(familyClock(Date.UTC(2026, 8, 14, 23, 30), 'UTC'));
   });
 });

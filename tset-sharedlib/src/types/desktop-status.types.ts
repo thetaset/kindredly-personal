@@ -207,10 +207,12 @@ export type DesktopStatus = {
     /** The server this computer reports to, so the window's website links go to a box when it is linked to one (CMP-61). */
     serverBaseUrl?: string;
     /**
-     * Linux, linked to a child: this computer's account is an administrator, so whoever uses it can
-     * remove the Companion with sudo (HAT-198). Absent on older builds and on other systems.
+     * Linked to a child: this computer's account is an administrator, so whoever uses it can remove
+     * the Companion (HAT-198). Absent on older builds; before CHP-1, sent on Linux only.
      */
     accountIsAdmin?: boolean;
+    /** As `accountIsAdmin`, and `only` when it is the computer's only administrator (CHP-1). Absent on older builds and when not known. */
+    accountAdmin?: 'only' | 'yes' | 'no';
     /**
      * Whether any ruleset has reached this computer, and what it holds (CMP-31), so "App limits: On"
      * is not said with nothing to enforce. `rulesCount` is time limits and schedules;
@@ -220,8 +222,9 @@ export type DesktopStatus = {
     rulesCount?: number;
     blockedAppsCount?: number;
     /**
-     * The Browsers setting in force here (HAT-1348), so the window counts Browser lockdown as missing
-     * only where a guardian chose Locked down. Absent on older builds and while nothing is linked.
+     * The Browsers setting in force here (HAT-1348): whether browsers without Kindredly are closed.
+     * Browser lockdown is asked for at every setting (CHP-3), so the window doesn't read it for that.
+     * Absent on older builds and while nothing is linked.
      */
     browsersLevel?: 'any' | 'withKindredly' | 'lockedDown';
     /**
@@ -292,6 +295,30 @@ export type DesktopStatus = {
   lastActionResult?: DesktopActionRecord | null;
   companion: DesktopCompanionSummary;
   protectionState: DesktopProtectionState;
+  /**
+   * The Linux service keeps Browser lockdown on, because an account on this computer is linked to a
+   * child (CHP-5). A Turn off would be undone within seconds, so the window offers none: unlinking
+   * takes the rules off. Absent on older builds and on a Mac or Windows.
+   */
+  browserLockdownKeptOn?: boolean;
+  /**
+   * This computer turns Browser lockdown on by itself once it is linked to a child, with no password
+   * (CHP-5: Linux installed for everyone; CHP-7: a Mac with the helper). Setup's last step then says
+   * what changed instead of offering a button (CHP-4). Absent on older builds; false where a password
+   * is needed.
+   */
+  rulesByHelper?: boolean;
+  /**
+   * A Mac: is root's helper in, which keeps the Companion running (CHP-6)? `missing` on one installed
+   * from the disk image until Turn on, or Home's "Finish installing", puts it in. Absent on older
+   * builds, off a Mac, and where the Companion does not run from /Applications.
+   */
+  macHelper?: 'installed' | 'missing';
+  /**
+   * Settings offers Remove Kindredly Companion (decision 13): an administrator's service keeps it
+   * running here, so nothing else takes it off this computer. Absent on older builds.
+   */
+  canRemove?: boolean;
   extensionAuthHandoffAvailable: boolean;
   extensionAuthHandoffExpiresAtSec: number;
   extensionAuthHandoffUserId: string;

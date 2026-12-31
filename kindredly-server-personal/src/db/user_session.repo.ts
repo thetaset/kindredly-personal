@@ -58,6 +58,23 @@ export class UserSessionRepo extends BaseRepo<UserSession> {
       .returning('_id');
   }
 
+  /** Has this device signed in to this person's family since `since`, with a sign-in that still stands? */
+  async clientLiveInFamilySince(userId: string, clientId: string, since: Date): Promise<boolean> {
+    const accountId = this.db('user' as any)
+      .select('accountId')
+      .where({_id: userId});
+    const family = this.db('user' as any)
+      .select('_id')
+      .where('accountId', accountId as any);
+    const row = await this.query()
+      .whereIn('userId', family as any)
+      .where({clientId})
+      .whereNull('revokedAt')
+      .where('createdAt', '>', since)
+      .first();
+    return !!row;
+  }
+
   /**
    * Every sign-in session of a user. NOT their Companions' device sessions (`cmp_<deviceId>`): a child
    * may sign themselves out everywhere, and that silently disconnected the Companion on their own

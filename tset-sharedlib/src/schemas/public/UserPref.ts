@@ -8,49 +8,67 @@ export default interface UserPref {
 
 export const userPrefDefaults = {
   notificationSettings: {
+    // An access request is a child waiting on an answer. If the guardian asked for
+    // no email but has no device that can receive push, this still mails them
+    // (HAT-1455). On by default: silence is the failure it exists to prevent.
+    //
+    // Since HAT-1467 it is the rule for every notification that can be emailed, not
+    // just access requests: push is the one delivery, and email is what reaches
+    // someone whose devices cannot take a push. That is why most categories below
+    // start with email off and push on — one notice in one place. Device protection
+    // and safety alerts are the exception: they start with both on (founder,
+    // 2026-12-03).
+    emailWhenPushUnavailable: true,
     categories: {
       NEW_COMMENT: {
-        email: true,
+        email: false,
         push: true,
       },
       NEW_POST: {
-        email: true,
+        email: false,
         push: true,
       },
       FRIEND_REQUEST: {
-        email: true,
+        email: false,
         push: true,
       },
       SHARED_ITEM: {
-        email: true,
+        email: false,
         push: true,
       },
       NEW_ITEM: {
-        email: true,
+        // Never emailed: the type is not in `createAndSendEmail`'s list, so this
+        // used to read On in Settings and send nothing. Off, and the settings row
+        // has no Email switch (HAT-1455).
+        email: false,
         push: false,
       },
       // A child asking for access is blocking on an answer, so it needs its own
       // entry to escape DEFAULT's push: false — without one the parent learned of
       // a request only by opening the app or checking mail, while the child got a
-      // push the moment it was answered. Both channels start on; the row in
-      // Notification Settings lets each guardian turn either off.
+      // push the moment it was answered. Push starts on; email is the fallback for
+      // a guardian with no device that can take a push (HAT-1467), and the row in
+      // Notification Settings lets each guardian turn either on.
       ACCESS_REQUEST: {
-        email: true,
+        email: false,
         push: true,
       },
       ACCESS_REQUEST_UPDATE: {
-        email: true,
+        email: false,
         push: true,
       },
-      // A child's Guard device was tampered with or went dark. Needs its own entry
-      // because an unlisted type falls through to DEFAULT, which is push: false —
-      // this alert is time-critical and must not be silent by default.
+      // Protection on a child's device was tampered with or turned off (never for a
+      // device that is merely offline). Needs its own entry because an unlisted type
+      // falls through to DEFAULT, which is push: false — this alert is time-critical
+      // and must not be silent by default. Emailed as well as pushed unless the
+      // guardian turns email off (founder, 2026-12-03).
       DEVICE_PROTECTION_ALERT: {
         email: true,
         push: true,
       },
-      // Kinbot gave a child its self-harm help reply (EUP-12). On by default on both channels:
-      // a parent should not have to find this setting before it can reach them.
+      // Kinbot gave a child its self-harm help reply (EUP-12). Both channels on by
+      // default: a parent should not have to find this setting before it can reach
+      // them (founder, 2026-12-03).
       CHILD_SAFETY_ALERT: {
         email: true,
         push: true,
@@ -62,16 +80,13 @@ export const userPrefDefaults = {
         email: false,
         push: true,
       },
-      // The assistant answering a request on a parent's behalf. Both channels
-      // start OFF, unlike every other entry here, and deliberately: a parent who
-      // switched this feature on asked for requests to stop reaching them, so
-      // mailing and pushing every one would undo what they asked for. The row
-      // exists so a parent who does want to watch it can, which is the founder's
-      // "an option to send a notification" (2026-09-07). The in-app notice is
-      // written either way and is not governed by this.
+      // The assistant answering a request on a parent's behalf. Push starts ON (2026-12-02,
+      // HAT-1455): the point of turning this on is that the parent stops answering requests, so
+      // the phone should still say one was answered. Email stays off — it is not in
+      // `createAndSendEmail`'s list and the settings row has no Email switch.
       LIBRARY_AUTO_APPROVAL_APPROVED: {
         email: false,
-        push: false,
+        push: true,
       },
       // What a curator found after you reported a catalog item. Push on, email off: the
       // person asked a question and is waiting on the answer, but it is not urgent mail.

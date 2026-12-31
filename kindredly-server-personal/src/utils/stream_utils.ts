@@ -1,3 +1,24 @@
+type ClosableResponse = {
+  on: (event: 'close', listener: () => void) => unknown;
+  writableEnded?: boolean;
+};
+
+/**
+ * Calls `stop` when the client left before the response was ended: a Stop pressed, a tab closed, a
+ * dropped connection. The one way a streaming POST route hears that.
+ *
+ * It listens on the response. Since Node 16 a request's 'close' fires once its body has been read,
+ * which for a POST is before the handler runs, so a listener on the request never fires. The
+ * response's 'close' also fires after a reply that finished; that is not a client leaving, and
+ * `stop` is not called for it.
+ */
+export function onClientGone(res: ClosableResponse, stop: () => void): void {
+  res.on('close', () => {
+    if (res.writableEnded) return;
+    stop();
+  });
+}
+
 type DrainableResponse = {
   once: (event: string, listener: (...args: any[]) => void) => unknown;
   off: (event: string, listener: (...args: any[]) => void) => unknown;

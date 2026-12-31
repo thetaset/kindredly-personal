@@ -1,0 +1,1 @@
+import{S as s}from"./appHandoffGuestCCXnWb_J.js";import{s as a}from"./onScreenTimeCs_zv5IQ.js";import{e as t}from"./SearchHistoryStore829P_FIC.js";const e=[...s],m=e.map(o=>`^https?:\\/\\/([^\\/?#]*\\.)?${t(o)}(?:[\\/:?#]|$).*`);function p(o){return a(o)!==null}export{e as S,m as a,p as i};

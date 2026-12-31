@@ -261,6 +261,22 @@ export class SessionService {
     }
   }
 
+  /**
+   * Is this device still removed: the sign-in was ended, and the device has not been linked to the family
+   * again since? A computer keeps its device id when it is linked again, and the token of the link before
+   * stays in the child's folder.
+   */
+  async deviceStaysRemoved(sessionId: string | undefined, deviceId: string): Promise<boolean> {
+    if (!sessionId) return false;
+    const session = await this.sessionRepo.findById(sessionId);
+    if (!session?.revokedAt || !session.userId) return false;
+    return !(await this.sessionRepo.clientLiveInFamilySince(
+      session.userId,
+      `cmp_${deviceId}`,
+      new Date(session.revokedAt),
+    ));
+  }
+
   async revokeSession(sessionId: string, reason: string) {
     await this.sessionRepo.revoke(sessionId, reason);
     await this.invalidateCache([sessionId], reason);

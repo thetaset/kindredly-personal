@@ -327,6 +327,17 @@ describe('free_response question type', () => {
     expect(g2.correct).toBe(false)
   })
 
+  test('an answer the check on a child\'s words stopped is not counted, never wrong (HAT-1494)', () => {
+    const g = gradeQuestion(frq, 'answer', { score: 0, correct: false, feedback: 'help', notGraded: true })
+    expect(g).toEqual({ correct: false, earned: 0, points: 0, notGraded: true })
+    const quiz: LessonQuizStep = {
+      key: 'quiz1', order: 1, kind: 'quiz',
+      questions: [{ key: 'q1', type: 'true_false', prompt: 'p', correct: true }, frq],
+    }
+    const s = scoreLesson(baseLesson([quiz]), { quiz1: { q1: true, q: 'ans' } }, { quiz1: { q: { score: 0, notGraded: true } } })
+    expect(s.pct).toBe(1)
+  })
+
   test('scoreQuiz/scoreLesson thread aiResults', () => {
     const quiz: LessonQuizStep = {
       key: 'quiz1', order: 1, kind: 'quiz',

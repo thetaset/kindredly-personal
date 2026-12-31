@@ -163,7 +163,6 @@ class ExternalDataRoute implements Routes {
       outboundFetchCounter,
       errorHelper(async (req: ApiReq<'/data/classifyContentType'>, res) => {
         const info = req.body.info;
-        console.log('Content classification request:', info);
         const results = await this.externalDataService.runContentClassificationTaskRunner(
           RequestContext.instance(req),
           info,

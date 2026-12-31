@@ -31,6 +31,7 @@ import {
   type FeedCacheEntry,
 } from './feed_cache.service';
 import {findSourcePriorityDomainRule} from './source_priority_domain_policy';
+import {familyAiSetting, familyAllowsHostedAi} from 'tset-sharedlib/family-ai';
 import {ClassificationModelArtifactRepo} from '@/db/classification_model_artifact.repo';
 import {SITE_OVERRIDE_RULES} from '@/data/site-overrides';
 import type {SiteOverridesEnvelope} from 'tset-sharedlib/content.types';
@@ -266,11 +267,14 @@ class ExternalDataService {
   async runContentClassificationTaskRunner(
     ctx: RequestContext,
     data: {url: string; features?: Record<string, unknown>},
+    opts: {forKindredly?: boolean} = {},
   ): Promise<SourcePriorityClassificationResult> {
     return await this.taskRunnerService.runTask('contentClassification', {
       ...data,
       userId: ctx.currentUserId,
       accountId: ctx.accountId,
+      // Set here, after `data`: a route passes a request body in, which must not choose this.
+      forKindredly: opts.forKindredly === true,
     });
   }
 
@@ -319,6 +323,8 @@ class ExternalDataService {
   async contentClassification(
     ctx: RequestContext,
     data: {url: string; features?: Record<string, unknown>; maxTokens?: number},
+    /** `forKindredly`: staff's own work (scoring a classifier), which no family's AI setting governs. */
+    opts: {forKindredly?: boolean} = {},
   ): Promise<SourcePriorityClassificationResult> {
     const currentUserId = ctx.currentUserId || 'unknown';
     const currentAccountId = ctx.accountId || 'unknown';
@@ -492,6 +498,27 @@ class ExternalDataService {
       };
     }
 
+    // The family AI setting (PLN-3, decision 24): Off or Private AI only means no page of this
+    // family's goes to a hosted model. Everything above answered without one. Before this check,
+    // Report a page problem, a post's link and item suggestions sent the page whatever the setting
+    // said (HAT-1494, review #7).
+    if (!opts.forKindredly && !(await this.familyAllowsHostedModel(ctx))) {
+      return {
+        classification: 'uncertain',
+        confidence: 0.5,
+        details: {
+          shortReason: 'AI is off for this family, so the page was checked against rules and saved answers only.',
+          provenance: {
+            sourceUsed: 'policy_gate',
+            sourcesChecked,
+            fallbackReason: 'family_ai_off',
+            cacheAgeMs: null,
+            policyVersion: 'source-priority-v1',
+          },
+        },
+      };
+    }
+
     if (this.featureDisabled) {
       return {
         classification: 'uncertain',
@@ -606,6 +633,21 @@ class ExternalDataService {
         .map((entry) => entry.trim())
         .filter((entry) => entry.length > 0),
     );
+  }
+
+  /**
+   * Whether this request's family lets Kindredly.ai be asked. A request with no family (Kindredly's
+   * own catalog work) is not governed by one. A family that cannot be read is treated as Off.
+   */
+  private async familyAllowsHostedModel(ctx: RequestContext): Promise<boolean> {
+    if (!ctx.accountId) return true;
+    try {
+      const account = (await ctx.getAccount()) as {options?: {aiSetting?: unknown} | null} | null;
+      return familyAllowsHostedAi(familyAiSetting(account?.options));
+    } catch (error) {
+      console.error('Could not read the family AI setting; not asking the hosted model', error);
+      return false;
+    }
   }
 
   private isAllowedByAllowlist(allowlist: Set<string>, accountId: string, userId: string): boolean {

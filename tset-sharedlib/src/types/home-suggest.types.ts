@@ -57,11 +57,19 @@ export type HomeSuggestLink = {
  */
 export type HomeSuggestItem = { itemId: string; title: string; kindName?: string };
 
+/**
+ * Where a recent search went and when (HAT-1544): `web` for the web search engine, absent for
+ * Kindredly's own Search. `at` is absent when it is not known.
+ */
+export type HomeSuggestSearchInfo = { web?: true; at?: number };
+
 /** The person's own: what they searched for, most recent first, and the links and other items in their library. */
 export type HomeSuggestOwn = {
   v: typeof HOME_SUGGEST_VERSION;
   userId: string;
   searches: string[];
+  /** One for each of `searches`, in the same order. Absent in lists written before HAT-1544. */
+  searchInfo?: HomeSuggestSearchInfo[];
   /** Most recently used first. */
   links: HomeSuggestLink[];
   /** Most recently used first. Absent in lists written before HAT-1415. */
@@ -156,20 +164,26 @@ export function homeSuggestSiteFor(url: string, byDomain: Map<string, HomeSugges
 export function buildHomeSuggestOwn(
   input: {
     userId: string;
-    searches: string[];
+    searches: Array<string | { term: string; web?: boolean; at?: number }>;
     links: Array<{ title?: unknown; url?: unknown; itemId?: unknown; inApp?: unknown; kindName?: unknown }>;
     items?: Array<{ title?: unknown; itemId?: unknown; kindName?: unknown }>;
   },
   now: number = Date.now(),
 ): HomeSuggestOwn {
   const searches: string[] = [];
+  const searchInfo: HomeSuggestSearchInfo[] = [];
   const seenSearch = new Set<string>();
   for (const raw of input.searches) {
     if (searches.length >= HOME_SUGGEST_MAX_SEARCHES) break;
-    const term = text(raw, 120);
+    const entry = typeof raw === 'string' ? { term: raw } : raw;
+    const term = text(entry?.term, 120);
     if (!term || seenSearch.has(term.toLowerCase())) continue;
     seenSearch.add(term.toLowerCase());
     searches.push(term);
+    const info: HomeSuggestSearchInfo = {};
+    if (entry.web === true) info.web = true;
+    if (typeof entry.at === 'number' && Number.isFinite(entry.at)) info.at = entry.at;
+    searchInfo.push(info);
   }
 
   const links: HomeSuggestLink[] = [];
@@ -206,7 +220,7 @@ export function buildHomeSuggestOwn(
     items.push(item);
   }
 
-  return { v: HOME_SUGGEST_VERSION, userId: input.userId, searches, links, items, savedAt: now };
+  return { v: HOME_SUGGEST_VERSION, userId: input.userId, searches, searchInfo, links, items, savedAt: now };
 }
 
 /**

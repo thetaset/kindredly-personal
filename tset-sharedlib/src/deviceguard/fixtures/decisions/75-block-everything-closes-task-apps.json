@@ -1,0 +1,104 @@
+{
+  "id": "75-block-everything-closes-task-apps",
+  "behaviour": "\"Block all access\" with Everything closes every app, Task-Related and Unknown ones too: the calendar closes beside the game, the learning app, the browser, the VPN and the remote access app. The floor still comes first (HAT-1578, founder 2026-12-28). A computer's browser with Kindredly in it is left to Kindredly; one without it closes, as here.",
+  "clock": {
+    "nowMs": 1789491600000,
+    "familyTimeZone": "America/Los_Angeles",
+    "deviceTimeZone": "America/Los_Angeles"
+  },
+  "settings": {
+    "usageLimitsData": {
+      "contentUsageLimits": [],
+      "temporaryRules": []
+    },
+    "ruleOverrideSettings": {
+      "ruleOverrides": []
+    },
+    "accessControlSettings": {
+      "restrictAll": true,
+      "restrictAllExpires": 0,
+      "restrictAllEverything": true
+    },
+    "appPolicy": null,
+    "appPolicyStatus": "readable"
+  },
+  "installedApps": [
+    {
+      "pkg": "com.roblox.client",
+      "label": "Roblox",
+      "platform": "android"
+    },
+    {
+      "pkg": "com.duolingo",
+      "label": "Duolingo",
+      "platform": "android"
+    },
+    {
+      "pkg": "com.google.android.calendar",
+      "label": "Calendar",
+      "platform": "android"
+    },
+    {
+      "pkg": "com.android.chrome",
+      "label": "Chrome",
+      "platform": "android"
+    },
+    {
+      "pkg": "com.nordvpn.android",
+      "label": "NordVPN",
+      "platform": "android"
+    },
+    {
+      "pkg": "com.philandro.anydesk",
+      "label": "AnyDesk",
+      "platform": "android"
+    }
+  ],
+  "floor": [],
+  "usage": {
+    "appMsByPkg": {},
+    "webLogs": []
+  },
+  "usageSeed": {
+    "perRuleUsedMs": {}
+  },
+  "expectDevice": [
+    {
+      "pkg": "com.roblox.client",
+      "action": "block",
+      "reason": "block-all",
+      "ruleId": null
+    },
+    {
+      "pkg": "com.duolingo",
+      "action": "block",
+      "reason": "block-all",
+      "ruleId": null
+    },
+    {
+      "pkg": "com.google.android.calendar",
+      "action": "block",
+      "reason": "block-all",
+      "ruleId": null
+    },
+    {
+      "pkg": "com.android.chrome",
+      "action": "block",
+      "reason": "block-all",
+      "ruleId": null
+    },
+    {
+      "pkg": "com.nordvpn.android",
+      "action": "block",
+      "reason": "block-all",
+      "ruleId": null
+    },
+    {
+      "pkg": "com.philandro.anydesk",
+      "action": "block",
+      "reason": "block-all",
+      "ruleId": null
+    }
+  ],
+  "browserNotApplicable": "Device-only: the browser closes every page for Block all either way; Kindredly closing its own pages is the web app's router (familyDowntimeRoutes.ts)."
+}

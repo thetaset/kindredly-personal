@@ -54,6 +54,31 @@ export function isFamilyAppData(ownerType: string, refType: string, stateKey: st
   return refType === 'item' && stateKey.startsWith('app:');
 }
 
+const BROWSERS_LEVELS = new Set(['any', 'withKindredly', 'lockedDown']);
+const isPlainObject = (value: unknown): value is Record<string, any> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * A readable app policy save that leaves out the Browsers setting keeps the stored one (HAT-1468, #31).
+ *
+ * Guardian builds from 484f6508a until 92dfed207 (3.1.7.x) save the app policy without `browsers`
+ * (their normalize() dropped it), and an upsert replaces the whole row, so one save from such a
+ * build set a child's devices back to Browsers with Kindredly. A save that names a level always
+ * wins, and so does an older build's "Block browsers except Kindredly" switch, which is the
+ * `browsers` app type in `blockedCategories`.
+ */
+export function keepStoredBrowsers(
+  data: unknown,
+  existing: {data?: unknown; encrypted?: boolean; encInfo?: unknown} | null | undefined,
+): unknown {
+  if (!isPlainObject(data) || data.browsers !== undefined) return data;
+  if (Array.isArray(data.blockedCategories) && data.blockedCategories.includes('browsers')) return data;
+  if (!existing || existing.encInfo || existing.encrypted || !isPlainObject(existing.data)) return data;
+  const stored = existing.data.browsers;
+  if (typeof stored !== 'string' || !BROWSERS_LEVELS.has(stored)) return data;
+  return {...data, browsers: stored};
+}
+
 type RefStateWriteInput = {
   refType: string;
   refId: string;
@@ -492,7 +517,7 @@ export class RefStateService {
       ownerId: resolvedOwner.ownerId,
       stateKey: input.stateKey,
       stateSubKey,
-      data: input.data,
+      data: isAppPolicy && input.encInfo == null ? keepStoredBrowsers(input.data, existing) : input.data,
       // Derive from encInfo to avoid mismatches that can lead to corrupted reads.
       encrypted: input.encInfo != null,
       encInfo: input.encInfo ?? null,

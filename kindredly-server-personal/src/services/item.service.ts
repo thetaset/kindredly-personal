@@ -42,7 +42,7 @@ import {SysInfoRepo} from '@/db/sysinfo.repo';
 import {container} from '@/inversify.config';
 import {CANONICAL_CATEGORIES} from 'tset-sharedlib/publishedCategoryMapping';
 import {SaveItemRequest, SaveItemResponse, CreateCollectionOptions, UpdateItemResponse} from 'tset-sharedlib/api';
-import {postAttachmentCopyKey, postCopyItemId} from 'tset-sharedlib/post-copy';
+import {familyCopyItemId, postAttachmentCopyKey, postCopyItemId} from 'tset-sharedlib/post-copy';
 import {getFeedbackData} from '@/utils/feedback_helpers';
 import {escapeHtml} from '@/utils/text_utils';
 import {computeFeedbackUpdate} from 'tset-sharedlib/feedback.utils';
@@ -578,19 +578,26 @@ class ItemService {
     const collectionIds = options?.collectionIds || [];
     const skipNotifications = !item || options?.skipNotifications === true;
     const permList = [...(options?.permList || [])];
+    // Named by whoever makes it, not people of a collection it goes in.
+    const named = permList.length > 0;
 
     // add item to parents
     for (const colId of collectionIds) {
       await this.itemRelationService._addItemToCollection(ctx, colId, itemId, ItemTypeEnum.collection);
     }
 
+    const parentRows: Record<string, Array<{notInLibrary?: boolean | null; sharedByUserId?: string | null}>> = {};
     if (permList.length == 0 && collectionIds.length > 0) {
       const permMap: Record<string, {userId: string; permission: PermissionType}> = {};
       for (const pcolId of collectionIds) {
         const parentPerms = await this.permissionService._listAllDirectPermissionsForAllUsersPermissionToItem(pcolId);
+        // One per person: an owner's own row, which may say they took it out, comes after the owner entry.
+        const rowOf: Record<string, (typeof parentPerms)[number]> = {};
         for (const parentPerm of parentPerms) {
           permMap[parentPerm.userId] = parentPerm as {userId: string; permission: PermissionType};
+          rowOf[parentPerm.userId] = parentPerm;
         }
+        for (const [userId, row] of Object.entries(rowOf)) (parentRows[userId] ??= []).push(row);
       }
       permList.push(...Object.values(permMap));
     }
@@ -601,10 +608,27 @@ class ItemService {
 
         //We can only have one owner, the user adding the collection
         if (addedPermission == PermissionType.owner) addedPermission = PermissionType.editor;
-        await this.permissionService._setUserPermission(ctx, perm.userId, itemId, addedPermission);
+        const {notInLibrary, sharedByUserId} = named
+          ? await this.permissionService._libraryStateForRole(ctx, perm.userId, itemId)
+          : await this.permissionService._libraryStateFromParents(
+              ctx,
+              perm.userId,
+              itemId,
+              parentRows[perm.userId] || [],
+            );
+        await this.permissionService._setUserPermission(
+          ctx,
+          perm.userId,
+          itemId,
+          addedPermission,
+          false,
+          false,
+          notInLibrary,
+          sharedByUserId,
+        );
 
         if (item && ctx.currentUserId != perm.userId && perm.permission != PermissionType.owner && !skipNotifications) {
-          this.permissionService._sendShareNotification(ctx, perm.userId, item).catch((e) => {
+          this.permissionService._sendShareNotification(ctx, perm.userId, item, notInLibrary).catch((e) => {
             console.error('Error sending share notification', e);
           });
         }
@@ -751,6 +775,7 @@ class ItemService {
 
     return await this.updateUserLibraryMembership(ctx, targetUserId, collectionIds, true, {
       requireClassified: targetUser?.type === UserType.restricted,
+      removedByPerson: true,
     });
   }
 
@@ -821,6 +846,7 @@ class ItemService {
     const targetUser = await ctx.getUserById(targetUserId);
     return await this.updateUserLibraryMembership(ctx, targetUserId, itemIds, true, {
       requireClassified: targetUser?.type === UserType.restricted,
+      removedByPerson: true,
     });
   }
 
@@ -893,7 +919,8 @@ class ItemService {
     targetUserId: string,
     itemIds: string[],
     hidden: boolean,
-    options: {requireClassified?: boolean} = {},
+    /** `removedByPerson`: Remove from library, not a link kept out of a library by a post. */
+    options: {requireClassified?: boolean; removedByPerson?: boolean} = {},
   ) {
     await ctx.verifySelfOrAdmin(targetUserId);
 
@@ -908,6 +935,14 @@ class ItemService {
     const targetIsRestricted = targetUser?.type === UserType.restricted;
     const selfAddAllowed = targetUserId === ctx.currentUserId && !targetIsRestricted;
     const actorIsAdmin = await ctx.isAdmin();
+    const targetIsLibraryOnly = targetIsRestricted && targetUser?.options?.whitelistingEnabled === true;
+    const isGuardianInAccount = async (userId: string): Promise<boolean> => {
+      const user = await ctx.getUserById(userId).catch(() => null);
+      return !!user && user.accountId === ctx.accountId && user.type === UserType.admin;
+    };
+    // Who took it out: what a child took out of their own library is theirs to put back, and what a
+    // guardian took out is not. Null for a post's link kept out of a library, which nobody removed.
+    const takenOutByUserId = hidden && options.removedByPerson === true ? ctx.currentUserId : null;
 
     const pendingUpdates: Array<{
       permId: string;
@@ -915,6 +950,7 @@ class ItemService {
       existing: any | null;
       permission?: PermissionType | null;
     }> = [];
+    const archivedIds: string[] = [];
 
     // What actually happened, per id. This method used to `continue` past a refusal
     // and return nothing, so the route answered `200 {success: true}` for a write it
@@ -959,6 +995,21 @@ class ItemService {
       const permId = permIdByItemId.get(itemId);
       const existing = existingPermById.get(permId);
 
+      // In library mode the library is what lets a child open a site, so a share that waits for them
+      // is theirs to add only when a guardian sent it; anyone else's they ask for (HAT-1538). What
+      // they took out themselves they may put back, and what a guardian took out never, whoever
+      // shared it: `takenOutByUserId` tells these apart, as the sharer stays named (HAT-1576, CRF-2).
+      if (!hidden && targetIsLibraryOnly && !actorIsAdmin && existing?.notInLibrary === true) {
+        const takenOutBy = existing.takenOutByUserId;
+        const mayAdd = takenOutBy
+          ? takenOutBy === targetUserId
+          : !existing.sharedByUserId || (await isGuardianInAccount(existing.sharedByUserId));
+        if (!mayAdd) {
+          refused.push(itemId);
+          continue;
+        }
+      }
+
       const hasEffectiveLibraryAccess =
         item.userId === targetUserId
           ? true
@@ -981,9 +1032,18 @@ class ItemService {
         continue;
       }
 
+      // Their own, and in their archive: added again it has to come out, as no library lists what is
+      // archived. Not for a child in library mode, whose guardian may have put it there.
+      const takeOutOfArchive =
+        !hidden &&
+        (item as any).archived === true &&
+        item.userId === targetUserId &&
+        (actorIsAdmin || !targetIsLibraryOnly);
+      if (takeOutOfArchive) archivedIds.push(itemId);
+
       if ((existing as any)?.notInLibrary === hidden) {
         // Already in the state asked for. Not a refusal — nothing to do.
-        unchanged.push(itemId);
+        if (!takeOutOfArchive) unchanged.push(itemId);
         continue;
       }
 
@@ -1003,6 +1063,7 @@ class ItemService {
           itemId: update.itemId,
           permission: update.permission ?? null,
           notInLibrary: hidden,
+          takenOutByUserId,
           sharedByUserId: null,
           createdAt: new Date(),
         } as any);
@@ -1012,11 +1073,17 @@ class ItemService {
       await this.permissionsRepo.updateWithId(update.permId, {
         ...update.existing,
         notInLibrary: hidden,
+        takenOutByUserId,
+        // A guardian's yes is recorded as theirs. With the brother or sister who first shared it still
+        // named, a child who took it out could not put it back (the check above).
+        ...(!hidden && actorIsAdmin && targetIsRestricted ? {sharedByUserId: ctx.currentUserId} : {}),
       } as any);
     }
 
+    if (archivedIds.length > 0) await this.archiveItems(ctx, archivedIds, false);
+
     return {
-      added: pendingUpdates.map((u) => u.itemId),
+      added: [...new Set([...pendingUpdates.map((u) => u.itemId), ...archivedIds])],
       unchanged,
       refused,
     };
@@ -1995,6 +2062,7 @@ class ItemService {
       notifyOthers = false,
       notInLibrary = false,
       copyOfPostAttachment,
+      copyOfFamilyItem,
       newItemId,
     } = saveRequest;
 
@@ -2042,7 +2110,7 @@ class ItemService {
         await ctx.verifySelfOrAdmin(targetUserId);
       }
 
-      if (newItemId != null && (copyOfPostAttachment || useAccessRequestOverrideFlow)) {
+      if (newItemId != null && (copyOfPostAttachment || copyOfFamilyItem || useAccessRequestOverrideFlow)) {
         throw new HttpException(400, 'newItemId is only for an item saved straight to a library');
       }
 
@@ -2051,8 +2119,17 @@ class ItemService {
           throw new HttpException(400, 'A copy of a shared post attachment is only made for yourself');
         }
         const copy = await this.resolvePostAttachmentCopy(ctx, copyOfPostAttachment);
-        const made = await this.createPostAttachmentCopy(ctx, details, copy);
-        return {itemId: made};
+        return await this.createPostAttachmentCopy(ctx, details, copy);
+      }
+
+      if (copyOfFamilyItem) {
+        if (targetUserId || accessRequestId) {
+          throw new HttpException(400, 'A copy of a shared link is only made for yourself');
+        }
+        const copy = await this.saveCopyOfFamilyItem(ctx, details, copyOfFamilyItem);
+        // The space that is on, on the device it was added from.
+        if (!noCollections) await this.updateItemParents(ctx, copy.itemId, collectionIds, false, true);
+        return copy;
       }
 
       const createCtx = useAccessRequestOverrideFlow ? targetCtx : directTargetCreateCtx;
@@ -2069,12 +2146,22 @@ class ItemService {
 
     const savedItem = await this.itemRepo.findById(itemId);
 
-    // Made but kept out of the owner's library (HAT-984): a link shared in a post without
-    // "Add to my library". Not for a child, whose library is what lets them open things.
+    // Made but kept out of the owner's library (HAT-984): a link shared in a post. Not for a child
+    // in library mode, whose library is what lets them open things.
     if (isNew && notInLibrary && !useAccessRequestOverrideFlow && savedItem?.userId) {
       const owner = await ctx.getUserById(savedItem.userId);
-      if (owner && owner.type !== UserType.restricted) {
+      const ownerIsChild = owner?.type === UserType.restricted;
+      if (owner && !(ownerIsChild && owner.options?.whitelistingEnabled === true)) {
         await this.updateUserLibraryMembership(ctx, savedItem.userId, [itemId], true);
+        // Recorded as shared by the child themselves. If they are moved to library mode later, that
+        // is what tells this link, which no guardian has seen, from something they took out of
+        // their library and may put back (HAT-1538).
+        if (ownerIsChild) {
+          await this.permissionsRepo.updateWithId(
+            this.permissionService.createPermissionKey(savedItem.userId, itemId),
+            {sharedByUserId: savedItem.userId} as any,
+          );
+        }
         await this.changeLoggerService.logItemChangeForUserIds([savedItem.userId], [itemId]);
       }
     }
@@ -2223,26 +2310,8 @@ class ItemService {
     ctx: RequestContext,
     details: Partial<Item>,
     copy: {itemId: string; sharedByUserId: string},
-  ): Promise<string> {
-    const existing = await this.itemRepo.findById(copy.itemId);
-    if (existing) {
-      if (existing.userId !== ctx.currentUserId) throw new HttpException(403, 'Not your copy');
-      return copy.itemId;
-    }
-
-    try {
-      await this._createItem(ctx, details as Item, true, copy.itemId);
-    } catch (e: any) {
-      // Another device made it first. A fixed-id insert never merges, so a second one is a 409.
-      if (
-        e instanceof HttpException &&
-        e.status === 409 &&
-        (await this.itemRepo.findById(copy.itemId))?.userId === ctx.currentUserId
-      ) {
-        return copy.itemId;
-      }
-      throw e;
-    }
+  ): Promise<{itemId: string; created: boolean}> {
+    if (!(await this.createOwnCopy(ctx, details, copy.itemId))) return {itemId: copy.itemId, created: false};
 
     await this.permissionsRepo.create({
       _id: this.permissionService.createPermissionKey(ctx.currentUserId, copy.itemId),
@@ -2255,7 +2324,85 @@ class ItemService {
     } as any);
     // Again, now that it is out of the library: a device that synced since creation drops it.
     await this.changeLoggerService.logItemChangeForUserIds([ctx.currentUserId], [copy.itemId]);
-    return copy.itemId;
+    return {itemId: copy.itemId, created: true};
+  }
+
+  /**
+   * An adult's own copy of a link someone in their family shared (HAT-1538), put in their library.
+   * It is theirs: the sharer can delete theirs and it stays. A child keeps the one shared item, so
+   * a guardian can still manage it.
+   */
+  private async saveCopyOfFamilyItem(
+    ctx: RequestContext,
+    details: Partial<Item>,
+    sharedItemId: string,
+  ): Promise<{itemId: string; created: boolean}> {
+    const userId = ctx.currentUserId;
+    const currentUser = await ctx.getCurrentUser();
+    if (currentUser?.type === UserType.restricted) {
+      throw new HttpException(403, 'Only an adult has their own copy of a shared link');
+    }
+
+    // Gone when the sharer deleted theirs. The post still has the link, so it can still be added.
+    const shared = await this.itemRepo.findById(sharedItemId);
+    if (shared && (!shared.accountId || shared.accountId !== ctx.accountId)) {
+      throw new HttpException(403, 'That link is not from your family');
+    }
+    if (shared?.userId === userId) throw new HttpException(400, 'That link is already yours');
+    if (shared?.type === ItemTypeEnum.collection || details.type === ItemTypeEnum.collection) {
+      throw new HttpException(400, 'A collection is shared, not copied');
+    }
+
+    const waitingId = this.permissionService.createPermissionKey(userId, sharedItemId);
+    const waiting = await this.permissionsRepo.findById(waitingId);
+    const copyId = familyCopyItemId(userId, sharedItemId);
+    const made = await this.createOwnCopy(ctx, details, copyId);
+    if (made) {
+      await this.permissionsRepo.create({
+        _id: this.permissionService.createPermissionKey(userId, copyId),
+        userId,
+        itemId: copyId,
+        permission: null,
+        notInLibrary: false,
+        sharedByUserId: waiting?.sharedByUserId || shared?.userId || null,
+        createdAt: new Date(),
+      } as any);
+    } else {
+      // Made before, on another device or from another post, and perhaps taken out since.
+      await this.updateUserLibraryMembership(ctx, userId, [copyId], false);
+    }
+
+    // The shared one has nothing left to wait for: it would list the link twice.
+    const changed = [copyId];
+    if (waiting?.notInLibrary === true) {
+      await this.permissionsRepo.deleteWithId(waitingId);
+      changed.push(sharedItemId);
+    }
+    await this.changeLoggerService.logItemChangeForUserIds([userId], changed);
+    return {itemId: copyId, created: made};
+  }
+
+  /** Inserts a copy under its fixed id. False when the person already has it. */
+  private async createOwnCopy(ctx: RequestContext, details: Partial<Item>, copyId: string): Promise<boolean> {
+    const existing = await this.itemRepo.findById(copyId);
+    if (existing) {
+      if (existing.userId !== ctx.currentUserId) throw new HttpException(403, 'Not your copy');
+      return false;
+    }
+    try {
+      await this._createItem(ctx, details as Item, true, copyId);
+      return true;
+    } catch (e: any) {
+      // Another device made it first. A fixed-id insert never merges, so a second one is a 409.
+      if (
+        e instanceof HttpException &&
+        e.status === 409 &&
+        (await this.itemRepo.findById(copyId))?.userId === ctx.currentUserId
+      ) {
+        return false;
+      }
+      throw e;
+    }
   }
 
   private async selectSaveItemUpdateContext(sessionCtx: RequestContext, targetCtx: RequestContext, itemId: string) {

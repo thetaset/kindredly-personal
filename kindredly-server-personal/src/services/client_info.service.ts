@@ -631,6 +631,26 @@ class ClientInfoService {
     return [...new Set(tokens)];
   }
 
+  /**
+   * The tokens of this person's devices that show a notification, used within `days`: every token
+   * but a Companion's. Kindredly Companion registers its own token on its own client row
+   * (`cmp_<deviceId>`, DCP-7, IOSC-6) to take the silent "fetch your settings" push, and shows
+   * nothing for a notification, so it is no way to reach anyone (HAT-1468).
+   */
+  async listNoticeDeviceTokensUsedSinceXDaysAgo(targetUserId: string, days: number) {
+    const since = new Date();
+    since.setDate(since.getDate() - days);
+
+    const lst = await this.clientInfoRepo.listByUserId(targetUserId);
+    const tokens = lst
+      .filter((v) => !!v?.deviceToken)
+      .filter((v) => !String(v.clientId || '').startsWith('cmp_'))
+      .filter((v) => v.lastSeen > since)
+      .map((v) => v.deviceToken);
+
+    return [...new Set(tokens)];
+  }
+
   async listDeviceTokensForUsers(targetUserIds: string[]) {
     const lst = await this.clientInfoRepo.findWhereIn('userId', targetUserIds);
     const tokens = lst.map((v) => v.deviceToken).filter((v) => !!v);

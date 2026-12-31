@@ -29,6 +29,13 @@ export type FamilyClock = {
   dateKey: string
   /** Minutes to add to UTC for the clock's local time at `nowMs`. */
   offsetMinutes: number
+  /**
+   * How far the server's clock is ahead of this device's (HAT-737, finding 6). The day, weekday and time
+   * above are the server's; the instants (`dayStartMs`, and what the helpers below give) are on this
+   * device's clock, as it records time, so they compare with its records. Absent or 0: this device's
+   * clock is taken as right.
+   */
+  skewMs?: number
 }
 
 /** Whether `Intl` accepts `timeZone` as a zone id. */
@@ -46,7 +53,11 @@ function pad(n: number): string {
   return n < 10 ? `0${n}` : String(n)
 }
 
-export function familyClock(nowMs: number, timeZone: string | null | undefined): FamilyClock {
+export function familyClock(nowMs: number, timeZone: string | null | undefined, skewMs = 0): FamilyClock {
+  if (skewMs) {
+    const told = familyClock(nowMs + skewMs, timeZone)
+    return { ...told, dayStartMs: told.dayStartMs - skewMs, skewMs }
+  }
   if (!isKnownTimeZone(timeZone)) {
     const now = new Date(nowMs)
     const dayStartMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
@@ -81,13 +92,13 @@ export function familyClock(nowMs: number, timeZone: string | null | undefined):
  * Tomorrow's start, not today's plus 24 hours: the day clocks change is 23 or 25 hours long.
  */
 export function familyDayEndMs(clock: FamilyClock): number {
-  return familyClock(clock.dayStartMs + 30 * 60 * 60 * 1000, clock.timeZone).dayStartMs - 1
+  return familyClock(clock.dayStartMs + 30 * 60 * 60 * 1000, clock.timeZone, clock.skewMs).dayStartMs - 1
 }
 
 /** The family day start `daysBack` days before the clock's, landing on the right wall-clock day across DST. */
 export function familyDayStartDaysBack(clock: FamilyClock, daysBack: number): number {
   if (daysBack <= 0) return clock.dayStartMs
-  return familyClock(clock.dayStartMs - daysBack * DAY_MS + 12 * 60 * 60 * 1000, clock.timeZone).dayStartMs
+  return familyClock(clock.dayStartMs - daysBack * DAY_MS + 12 * 60 * 60 * 1000, clock.timeZone, clock.skewMs).dayStartMs
 }
 
 /** When this family week began: Monday's start on the family clock (the week Earn Access uses too). */
@@ -98,10 +109,10 @@ export function familyWeekStartMs(clock: FamilyClock): number {
 /** When the next family week begins: next Monday's start, when a used-up weekly total opens again. */
 export function familyNextWeekStartMs(clock: FamilyClock): number {
   const daysLeft = 7 - ((clock.dayOfWeek + 6) % 7)
-  return familyClock(clock.dayStartMs + daysLeft * DAY_MS + 12 * 60 * 60 * 1000, clock.timeZone).dayStartMs
+  return familyClock(clock.dayStartMs + daysLeft * DAY_MS + 12 * 60 * 60 * 1000, clock.timeZone, clock.skewMs).dayStartMs
 }
 
 /** `yyyy-MM-dd` of this family week's Monday: the key a week-to-date usage seed is stored under. */
 export function familyWeekKey(clock: FamilyClock): string {
-  return familyClock(familyWeekStartMs(clock) + 12 * 60 * 60 * 1000, clock.timeZone).dateKey
+  return familyClock(familyWeekStartMs(clock) + 12 * 60 * 60 * 1000, clock.timeZone, clock.skewMs).dateKey
 }

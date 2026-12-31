@@ -135,7 +135,7 @@ describe('planForIphone', () => {
     });
     expect(plan.now.decisions['other-apps']).toMatchObject({ action: 'block', reason: 'outside-schedule', unlockAtMs: NOON + 3 * HOUR });
     expect(plan.rulesCount).toBe(1);
-    expect(plan.changes.map((s) => [(s.atMs - NOON) / HOUR, s.decisions['other-apps'].action])).toEqual([
+    expect(plan.changes.slice(0, 4).map((s) => [(s.atMs - NOON) / HOUR, s.decisions['other-apps'].action])).toEqual([
       [3, 'allow'],
       [5, 'block'],
       [27, 'allow'],
@@ -187,11 +187,31 @@ describe('planForIphone', () => {
       settings: allApps({ hours: 1, daysOfWeek: [0, 1, 2, 3, 4, 5, 6] }),
       usageByTargetMs: { 'selection:games': 20 * 60 * 1000 },
     });
-    expect(plan.budgets.map((b) => [(b.dayStartMs - NOON) / HOUR, b.leftMs / 60000, b.thresholdMs / 60000])).toEqual([
+    expect(plan.budgets.slice(0, 2).map((b) => [(b.dayStartMs - NOON) / HOUR, b.leftMs / 60000, b.thresholdMs / 60000])).toEqual([
       [-12, 40, 60],
       [12, 60, 60],
     ]);
     expect(plan.budgets[1].exhausted.unlockAtMs).toBe(NOON + 36 * HOUR);
+  });
+
+  // HAT-1468 #26: the plan is made again only when the Companion runs, which iOS may not let it do for
+  // days. Two days of plan left Downtime unstarted and no limit counted from the third day.
+  it('plans a week ahead: each day’s windows and each day’s limits', () => {
+    const plan = planForIphone({
+      ...base,
+      settings: allApps({ hours: 1, daysOfWeek: [0, 1, 2, 3, 4, 5, 6], timeRanges: [{ start: '15:00', end: '17:00' }] }),
+    });
+    expect(plan.horizonEndMs).toBe(NOON + 7 * 24 * HOUR);
+    // Today's and the seven days after it; the last starts on the seventh day's midnight, before the plan's end.
+    expect(plan.familyDays.map((d) => (d.startMs - NOON) / HOUR)).toEqual([-12, 12, 36, 60, 84, 108, 132, 156]);
+    expect(plan.budgets.map((b) => (b.dayStartMs - NOON) / HOUR)).toEqual([-12, 12, 36, 60, 84, 108, 132, 156]);
+    // The sixth day's window opens and closes on time with the Companion never run again.
+    const sixth = plan.changes.filter((s) => s.atMs >= NOON + 5 * 24 * HOUR && s.atMs < NOON + 6 * 24 * HOUR);
+    expect(sixth.map((s) => [(s.atMs - NOON) / HOUR, s.decisions['other-apps'].action])).toEqual([
+      [123, 'allow'],
+      [125, 'block'],
+    ]);
+    expect(plan.changes.every((s) => s.atMs < plan.horizonEndMs)).toBe(true);
   });
 
   it('a limit on every app never closes an Always allowed group', () => {
@@ -203,6 +223,22 @@ describe('planForIphone', () => {
     expect(plan.budgets[0].closesTargets).toEqual(['other-apps']);
     // Its time spends nothing, so none is added back to the threshold.
     expect(plan.budgets[0].thresholdMs).toBe(HOUR);
+    // iOS counts every app, this group too: the iPhone adds the group's time to the threshold as it goes (HAT-1468 #25).
+    expect(plan.budgets[0].uncountedTargets).toEqual(['selection:games']);
+  });
+
+  // HAT-1468 #25: a group whose time is not screen time spends nothing either, and is named for the
+  // iPhone to add back, as an Always allowed one is.
+  it('a group that is not screen time spends no limit, and its time is not in the threshold', () => {
+    const plan = planForIphone({
+      ...base,
+      installedApps: [{ pkg: 'selection:games', label: 'Games', platform: 'ios', notScreenTime: true } as any],
+      settings: allApps({ hours: 1, daysOfWeek: [0, 1, 2, 3, 4, 5, 6] }),
+      usageByTargetMs: { 'selection:games': 20 * 60 * 1000, 'other-apps': 10 * 60 * 1000 },
+    });
+    expect(plan.budgets[0]).toMatchObject({ leftMs: 50 * 60 * 1000, thresholdMs: HOUR, uncountedTargets: ['selection:games'] });
+    // A limit that counts nothing it does not charge names nothing.
+    expect(planForIphone({ ...base, settings: allApps({ hours: 1, daysOfWeek: [0, 1, 2, 3, 4, 5, 6] }) }).budgets[0].uncountedTargets).toEqual([]);
   });
 
   // IOSC-11: this iPhone's own time per limit, for it to seal and send, and the other devices' time
@@ -232,7 +268,7 @@ describe('planForIphone', () => {
     expect(plan.budgets[0].leftMs).toBe(40 * 60 * 1000);
     expect(plan.usageReport?.perRuleUsedMs['r-all']).toBe(20 * 60 * 1000);
     expect(plan.usageReport?.perRuleWeekUsedMs?.['r-all']).toBe(45 * 60 * 1000);
-    expect(plan.familyDays).toEqual([
+    expect(plan.familyDays.slice(0, 2)).toEqual([
       { startMs: today, endMs: today + 24 * HOUR },
       { startMs: today + 24 * HOUR, endMs: today + 48 * HOUR },
     ]);
@@ -318,6 +354,40 @@ describe('planForIphone', () => {
     expect(withKind('learning').now.decisions['selection:games'].action).toBe('allow');
   });
 
+  // CHP-14: a child's iPhone names the common browsers by bundle id, each an app of the Browsers kind.
+  describe('a browser named by its bundle id', () => {
+    const SAFARI = 'com.apple.mobilesafari';
+    const CHROME = 'com.google.chrome.ios';
+    const named = (appPolicy: unknown, access: Record<string, unknown> = {}) =>
+      planForIphone({
+        ...base,
+        installedApps: [
+          { pkg: 'other-apps', label: 'Other apps', platform: 'ios' } as any,
+          { pkg: SAFARI, label: SAFARI, platform: 'ios', categoryHint: 'browsers' } as any,
+          { pkg: CHROME, label: CHROME, platform: 'ios', categoryHint: 'browsers' } as any,
+        ],
+        targets: ['other-apps', SAFARI, CHROME],
+        settings: { ...base.settings, appPolicy, appPolicyStatus: appPolicy ? 'ok' : 'absent', accessControlSettings: access } as any,
+      });
+    const policy = (browsers?: string) => ({ version: 1, blockedCategories: [], entries: {}, updatedAt: 1, ...(browsers ? { browsers } : {}) });
+    const actions = (plan: ReturnType<typeof planForIphone>) => [SAFARI, CHROME, 'other-apps'].map((t) => plan.now.decisions[t].action);
+
+    it('closes with no choice saved, under Browsers with Kindredly and under Locked down, and nothing else does', () => {
+      expect(actions(named(policy()))).toEqual(['block', 'block', 'allow']);
+      expect(actions(named(policy('withKindredly')))).toEqual(['block', 'block', 'allow']);
+      expect(actions(named(policy('lockedDown')))).toEqual(['block', 'block', 'allow']);
+    });
+
+    it('stays open under Any browser', () => {
+      expect(actions(named(policy('any')))).toEqual(['allow', 'allow', 'allow']);
+    });
+
+    it('closes during Block all access, and opens during a guardian’s pause', () => {
+      expect(actions(named(policy('any'), { restrictAll: true, restrictAllExpires: NOON + HOUR }))).toEqual(['block', 'block', 'block']);
+      expect(actions(named(policy(), { disableRestrictions: true, disableRestrictionsExpires: NOON + HOUR }))).toEqual(['allow', 'allow', 'allow']);
+    });
+  });
+
   it('the clocks going back move tomorrow’s window with them', () => {
     // Saturday 2026-10-31 12:00 in Los Angeles; the clocks go back at 02:00 on Sunday.
     const saturdayNoon = Date.UTC(2026, 9, 31, 19, 0);
@@ -350,6 +420,8 @@ describe('companionPlan: the shield’s words (IOSC-4)', () => {
     nowMs: NOON,
     installedApps: [{ pkg: 'other-apps', label: 'Other apps', platform: 'ios' } as any],
     targets: ['other-apps'],
+    // A 24-hour locale, so the words read the same on any machine (UX-075).
+    locale: 'en-GB',
   });
   const window = (start: string, end: string) => ({
     usageLimitsData: {
@@ -406,7 +478,7 @@ describe('companionPlan: the shield’s words (IOSC-4)', () => {
         },
       }),
     );
-    expect(plan.budgets.map((b) => b.words.map((w) => (w.fromMs - NOON) / HOUR))).toEqual([[0], [12]]);
+    expect(plan.budgets.slice(0, 2).map((b) => b.words.map((w) => (w.fromMs - NOON) / HOUR))).toEqual([[0], [12]]);
     expect(plan.budgets[0].words[0].title).toEqual(expect.any(String));
     expect(plan.budgets[0].words[0].title.length).toBeGreaterThan(0);
   });

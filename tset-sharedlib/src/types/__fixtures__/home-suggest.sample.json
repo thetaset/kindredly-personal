@@ -3,6 +3,7 @@
     "v": 1,
     "userId": "u-1",
     "searches": ["volcanoes", "fractions"],
+    "searchInfo": [{ "web": true, "at": 1762900000000 }, {}],
     "links": [
       { "title": "Khan Academy math", "url": "https://www.khanacademy.org/math", "itemId": "i1" },
       { "title": "example.org", "url": "https://example.org/a" },

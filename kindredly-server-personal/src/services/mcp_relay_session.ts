@@ -1,15 +1,12 @@
 /**
- * One Kindredly answers an AI app at a time (HAT-814).
- *
- * Which one is the adult's choice (HAT-847, `McpRelayRouting`): the Kindredly where they tapped
- * Agree, or the Kindredly they used last, and whether an AI app asks for Agree first at all. In
- * every case the Kindredly answering holds the session, so it shows the bar with Disconnect.
+ * One Kindredly answers an AI app at a time (HAT-814): the one the adult used last (HAT-847). It
+ * holds the session, so it shows the bar with Disconnect.
  *
  * An AI app's connection has at most one session: the Kindredly (one device's stream, by its
- * clientId) where the adult tapped Agree. Only that Kindredly is sent the AI app's calls, and it
- * shows a bar saying so, with Disconnect. With no session, every Kindredly the adult has open shows
- * the ask; Agree on one makes it the session. The session ends on Disconnect, when the adult agrees
- * on another Kindredly, or after 30 minutes without a call, and the next call asks again.
+ * clientId) that answered its last call. A connection not granted yet (made before HAT-1506) asks
+ * first: every Kindredly the adult has open shows the ask, and Agree on one grants the AI app and
+ * makes that Kindredly the one used last. The session ends on Disconnect, or after 30 minutes
+ * without a call; a granted AI app's next call then goes to the Kindredly used last without asking.
  *
  * A Kindredly is named by its stream's id, `<userId>-<clientId>` (`sync.route.ts`), the same id the
  * relay sends frames to. Kept: the connection's session (that id, until when) and whether it is being asked or was
@@ -36,9 +33,8 @@ const sessionKey = (connectionId: string) => `mcpRelay:session:${connectionId}`;
 const askKey = (connectionId: string) => `mcpRelay:ask:${connectionId}`;
 /** The tool the call waiting for Agree is for, for as long as the ask is up. */
 const askToolKey = (connectionId: string) => `mcpRelay:askTool:${connectionId}`;
-/** Set by Disconnect: the next call asks for Agree even with asking turned off. Not durable. */
+/** Set by Disconnect before HAT-1506, which made Disconnect end only this use. Deleted when seen. */
 const askNextKey = (connectionId: string) => `mcpRelay:askNext:${connectionId}`;
-const ASK_NEXT_TTL_SEC = 30 * 24 * 3600;
 
 type Session = {clientId: string; until: number};
 type ViewRow = Pick<McpRelayChannelRow, '_id' | 'clientName' | 'clientInfo' | 'oauthClientId' | 'sealed' | 'createdAt'>;
@@ -90,11 +86,6 @@ export class McpRelaySessions {
     if (before?.clientId !== clientId) await this.tell(userId, connectionId);
   }
 
-  /** Disconnect was the adult's last word on this connection, so its next call asks. */
-  async askNext(connectionId: string): Promise<boolean> {
-    return (await this.kv.get(askNextKey(connectionId))) === '1';
-  }
-
   /**
    * Puts the ask up on every Kindredly the adult has open, unless it is up or was just declined.
    * `tool`: what the call is for, kept as long as the ask; the first call's, while it is up.
@@ -132,14 +123,14 @@ export class McpRelaySessions {
     await this.tell(userId, connectionId);
   }
 
-  /**
-   * Disconnect: the next call asks again, even with asking turned off. `askNext` false ends the
-   * session without that, for a Kindredly that went away or a connection that was removed.
-   */
-  async end(userId: string, connectionId: string, askNext = true): Promise<void> {
-    await this.kv.del(sessionKey(connectionId), askKey(connectionId), askToolKey(connectionId));
-    if (askNext) await this.kv.setex(askNextKey(connectionId), ASK_NEXT_TTL_SEC, '1');
-    else await this.kv.del(askNextKey(connectionId));
+  /** Disconnect, or a connection removed: this use ends (HAT-1506). A granted AI app is not asked next time. */
+  async end(userId: string, connectionId: string): Promise<void> {
+    await this.kv.del(
+      sessionKey(connectionId),
+      askKey(connectionId),
+      askToolKey(connectionId),
+      askNextKey(connectionId),
+    );
     await this.tell(userId, connectionId);
   }
 

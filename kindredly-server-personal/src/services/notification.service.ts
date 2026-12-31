@@ -2,7 +2,7 @@ import {RequestContext} from '@/base/request_context';
 import {v4 as uuidv4} from 'uuid';
 import {sendEmail} from '../utils/email_utils';
 
-import {friendRequestTemplate, MAIN_EMAIL_TEMPLATE} from '@/templates/email.templates';
+import {emailBody, EmailTone, friendRequestTemplate, MAIN_EMAIL_TEMPLATE} from '@/templates/email.templates';
 
 import {config} from '@/config';
 import {NotificationRepo} from '@/db/notification.repo';
@@ -23,6 +23,81 @@ import {escapeHtml} from '@/utils/text_utils';
 // Whitelist: `sort` is a client-supplied column name going straight into
 // .orderBy(), so anything outside this set falls back to createdAt.
 const NOTIFICATION_SORT_FIELDS = ['createdAt', 'updatedAt', 'readAt', 'type'];
+
+/**
+ * The category line at the top of a notification email (HAT-1455). It names the
+ * subject in the app's words; a type with no entry gets no category line rather
+ * than an invented one.
+ */
+const EMAIL_CATEGORY: Partial<Record<NotificationType, string>> = {
+  WELCOME_USER: 'Welcome',
+  FRIEND_REQUEST: 'Friend request',
+  ACCESS_REQUEST: 'Access request',
+  ACCESS_REQUEST_UPDATE: 'Access request',
+  NEW_POST: 'Shared post',
+  NEW_COMMENT: 'New comment',
+  SHARED_ITEM: 'Shared with you',
+  FOLLOWING_UPDATE: 'Following',
+  RESTRICTED_USER_PUBLISHED: 'New post',
+  DEVICE_PROTECTION_ALERT: 'Device protection',
+  CHILD_SAFETY_ALERT: 'Safety alert',
+  PLATFORM_ALERT: 'Kindredly ops',
+  ACTIVITY_REPORT: 'Activity report',
+};
+
+/** Only the two tamper/safety alerts are red; everything else is quiet blue or grey. */
+const EMAIL_TONE: Partial<Record<NotificationType, EmailTone>> = {
+  DEVICE_PROTECTION_ALERT: 'danger',
+  CHILD_SAFETY_ALERT: 'danger',
+  ACCESS_REQUEST: 'info',
+  ACCESS_REQUEST_UPDATE: 'info',
+  ACTIVITY_REPORT: 'info',
+  FRIEND_REQUEST: 'info',
+  NEW_POST: 'info',
+};
+
+/** The "why you got this" line above the footer links. */
+const EMAIL_REASON: Partial<Record<NotificationType, string>> = {
+  WELCOME_USER: 'You created a Kindredly account.',
+  FRIEND_REQUEST: 'Friend requests are emailed to you.',
+  ACCESS_REQUEST: 'Access requests are emailed to every guardian in your family.',
+  ACCESS_REQUEST_UPDATE: 'Request updates are emailed to every guardian in your family.',
+  DEVICE_PROTECTION_ALERT: 'Device protection alerts are on for your family.',
+  CHILD_SAFETY_ALERT: 'Safety alerts are on for your family.',
+  PLATFORM_ALERT: 'This is a staff operations alert.',
+  ACTIVITY_REPORT: 'Activity reports are on for your family.',
+};
+
+const DEFAULT_EMAIL_REASON = 'You are getting this because notifications are on for your family.';
+/** The reason line when the email exists because no device of theirs can take a push. */
+const PUSH_FALLBACK_EMAIL_REASON = 'You have no device that can receive push notifications.';
+/** The same, on a server that sends no push at all: a home box (HAT-1468). */
+const NO_PUSH_SERVER_EMAIL_REASON = 'This Kindredly server does not send push notifications.';
+
+/**
+ * Types that can be emailed at all (HAT-1455). A type outside this list has no Email switch in
+ * Settings, and the push fallback does not apply to it: mailing it would be a dead end.
+ */
+const EMAIL_NOTIFICATION_TYPES: string[] = [
+  NotificationType.WELCOME_USER,
+  NotificationType.FRIEND_REQUEST,
+  NotificationType.ACCESS_REQUEST,
+  NotificationType.ACCESS_REQUEST_UPDATE,
+  NotificationType.NEW_POST,
+  NotificationType.SHARED_ITEM,
+  NotificationType.FOLLOWING_UPDATE,
+  NotificationType.NEW_COMMENT,
+  NotificationType.RESTRICTED_USER_PUBLISHED,
+  // Emailed as well as pushed: the whole point of a tamper alert is that it
+  // reaches the parent, and a parent whose phone is off is exactly the
+  // situation in which a child picks to try.
+  NotificationType.DEVICE_PROTECTION_ALERT,
+  NotificationType.CHILD_SAFETY_ALERT,
+  // Staff ops alerts (bug reports): email is one of the three required channels.
+  NotificationType.PLATFORM_ALERT,
+  // Email starts off, so this only mails an admin who turned it on (HAT-655).
+  NotificationType.ACTIVITY_REPORT,
+];
 
 const typeToTitle = {
   WELCOME_USER: 'Welcome to Kindredly!',
@@ -388,6 +463,63 @@ class NotificationService {
     return true;
   }
 
+  /**
+   * The account-wide switch above the categories (HAT-1455): mail an access request when the
+   * guardian asked for no email but has no device that can receive push. Missing reads as on.
+   */
+  private emailWhenPushUnavailable(notificationSettings: Record<string, any> | null | undefined): boolean {
+    if (!notificationSettings || typeof notificationSettings !== 'object') return true;
+    return notificationSettings.emailWhenPushUnavailable !== false;
+  }
+
+  /**
+   * True when this person has a device that could show a push now — the same window
+   * `sendPushNotificationToAllUserDevices` uses. Never on a server that cannot push at all (a home
+   * box), and a Companion's token does not count: it shows nothing (HAT-1468). A failed lookup reads
+   * as "has one", because guessing wrong would mail a duplicate to someone whose phone is fine.
+   */
+  private async hasPushDevice(userId: string): Promise<boolean> {
+    if (!this.setupService.canPush()) return false;
+    try {
+      const tokens = await this.clientInfoService.listNoticeDeviceTokensUsedSinceXDaysAgo(
+        userId,
+        maxAgeOfDevicesInDays,
+      );
+      return tokens.length > 0;
+    } catch (error) {
+      console.warn('[notification] push device lookup failed; assuming push works', error);
+      return true;
+    }
+  }
+
+  private fallbackEmailReason(): string {
+    return this.setupService.canPush() ? PUSH_FALLBACK_EMAIL_REASON : NO_PUSH_SERVER_EMAIL_REASON;
+  }
+
+  /**
+   * How this notification should reach this person by email (HAT-1455, HAT-1467):
+   * - `wanted`: they turned email on for it.
+   * - `fallback`: email is off, but push is on and no device of theirs can take a push, so the
+   *   email is the only way it reaches them. On unless they turned the fallback off.
+   * - `unpushed`: the same, but because this notification is not pushed at all (`pushSent` false,
+   *   e.g. an item a guardian added to a child's library), so nothing else would reach them
+   *   (HAT-1468).
+   * - `none`: no email.
+   */
+  private async emailDelivery(
+    notificationSettings: Record<string, any> | null | undefined,
+    type: string,
+    userId: string,
+    pushSent: boolean,
+  ): Promise<'wanted' | 'fallback' | 'unpushed' | 'none'> {
+    if (await this.canSend(notificationSettings, NotificationMethod.email, type)) return 'wanted';
+    if (!EMAIL_NOTIFICATION_TYPES.includes(type)) return 'none';
+    if (!(await this.canSend(notificationSettings, NotificationMethod.push, type))) return 'none';
+    if (!this.emailWhenPushUnavailable(notificationSettings)) return 'none';
+    if (!pushSent) return 'unpushed';
+    return (await this.hasPushDevice(userId)) ? 'none' : 'fallback';
+  }
+
   async addUserNotification(
     ctx: RequestContext,
     type: NotificationType,
@@ -448,8 +580,14 @@ class NotificationService {
     }
 
     //EMAIL NOTIFICATIONS
-    if (await this.canSend(notificationSettings, NotificationMethod.email, type))
-      this.createAndSendEmail(type, targetUser, data).catch((err) => {
+    const delivery = await this.emailDelivery(notificationSettings, type, targetUserId, sendPush);
+    if (delivery !== 'none')
+      this.createAndSendEmail(
+        type,
+        targetUser,
+        data,
+        delivery === 'fallback' ? this.fallbackEmailReason() : undefined,
+      ).catch((err) => {
         console.log(err);
       });
 
@@ -465,47 +603,29 @@ class NotificationService {
       message?: string;
       refInfo?: any;
     },
+    reasonOverride?: string,
   ) {
     const emailFooterLink = this.getEmailFooterLink(type);
 
-    if (
-      [
-        NotificationType.WELCOME_USER,
-        NotificationType.FRIEND_REQUEST,
-        NotificationType.ACCESS_REQUEST,
-        NotificationType.ACCESS_REQUEST_UPDATE,
-        NotificationType.NEW_POST,
-        NotificationType.SHARED_ITEM,
-        NotificationType.FOLLOWING_UPDATE,
-        NotificationType.NEW_COMMENT,
-        NotificationType.RESTRICTED_USER_PUBLISHED,
-        // Emailed as well as pushed: the whole point of a tamper alert is that it
-        // reaches the parent, and a parent whose phone is off is exactly the
-        // situation in which a child picks to try.
-        NotificationType.DEVICE_PROTECTION_ALERT,
-        NotificationType.CHILD_SAFETY_ALERT,
-        // Staff ops alerts (bug reports): email is one of the three required channels.
-        NotificationType.PLATFORM_ALERT,
-        // Email starts off, so this only mails an admin who turned it on (HAT-655).
-        NotificationType.ACTIVITY_REPORT,
-      ].includes(type)
-    ) {
+    if (EMAIL_NOTIFICATION_TYPES.includes(type)) {
       if (targetUser.email != null && targetUser.email.length > 0) {
         sendEmail(
           [targetUser.email],
           data.title || 'New Notification',
-          `${data.emailMessage || data.message || 'New Notification'}
-                <br/>
-                <br/>
-                <a href="${config.serverHostname}${emailFooterLink.href}">${emailFooterLink.label}</a>.
-                <br/>
-                <br/>
-                <br/>
-                <a href="${config.serverHostname}">kindredly.ai</a>.
-                <br/>`,
+          emailBody({
+            category: EMAIL_CATEGORY[type],
+            tone: EMAIL_TONE[type],
+            headline: data.title || 'New Notification',
+            lead: data.emailMessage || data.message || 'New Notification',
+            action: {
+              label: emailFooterLink.label,
+              href: `${config.serverHostname}${emailFooterLink.href}`,
+            },
+          }),
           MAIN_EMAIL_TEMPLATE,
           [],
           'Kindredly <notify-noreply@thetaset.com>',
+          reasonOverride || EMAIL_REASON[type] || DEFAULT_EMAIL_REASON,
         );
       }
     }
@@ -728,30 +848,33 @@ class NotificationService {
     if (['ACCESS_REQUEST'].includes(type)) {
       for (const admin of adminSettings) {
         const user = admin.user;
-        const canSendEmail = await this.canSend(admin.notificationSettings, NotificationMethod.email, type);
+        // HAT-1467: email when they asked for it, or when no device of theirs can take a push.
+        const delivery = await this.emailDelivery(admin.notificationSettings, type, user._id, sendPush);
 
-        if (canSendEmail && user.type == 'admin' && user.email != null && user.email.length > 0) {
+        if (delivery !== 'none' && user.type == 'admin' && user.email != null && user.email.length > 0) {
           sendEmail(
             [user.email],
             data.title || 'New Access Request',
-            `${data.emailMessage || data.message || 'New Access Request'}
-
-                    <br/>
-                    <br/>
-                    <br/>
-                    
-                    
-                    <a href="${
-                      config.serverHostname
-                    }/kindredapp/#/settings/useraccessrequests"> - View Access Requests</a>
-                       <br/>
-                       <br/>
-                <a href="${config.serverHostname}/kindredapp/#/notifications"> - View all my notifications</a>
-                <br/>
-                <br/>`,
+            emailBody({
+              category: 'Access request',
+              tone: 'info',
+              headline: data.title || 'New access request',
+              lead: data.emailMessage || data.message || 'New access request',
+              action: {
+                label: 'View access requests',
+                href: `${config.serverHostname}/kindredapp/#/settings/useraccessrequests`,
+              },
+              secondary: {
+                label: 'View all my notifications',
+                href: `${config.serverHostname}/kindredapp/#/notifications`,
+              },
+            }),
             MAIN_EMAIL_TEMPLATE,
             [],
             'Kindredly <notify-noreply@thetaset.com>',
+            delivery === 'fallback'
+              ? this.fallbackEmailReason()
+              : 'Access requests are emailed to every guardian in your family.',
           );
         }
       }
@@ -762,11 +885,17 @@ class NotificationService {
     // notifications never reached it, so every one of these alerts was push-only.
     if (type === NotificationType.DEVICE_PROTECTION_ALERT || type === NotificationType.CHILD_SAFETY_ALERT) {
       for (const admin of adminSettings) {
-        if (await this.canSend(admin.notificationSettings, NotificationMethod.email, type)) {
-          this.createAndSendEmail(type as NotificationType, admin.user, {
-            ...data,
-            message: data.message ?? undefined,
-          }).catch((err) => {
+        const delivery = await this.emailDelivery(admin.notificationSettings, type, admin.user._id, sendPush);
+        if (delivery !== 'none') {
+          this.createAndSendEmail(
+            type as NotificationType,
+            admin.user,
+            {
+              ...data,
+              message: data.message ?? undefined,
+            },
+            delivery === 'fallback' ? this.fallbackEmailReason() : undefined,
+          ).catch((err) => {
             console.log(err);
           });
         }
@@ -939,6 +1068,13 @@ class NotificationService {
       const itemName = details?.srcTitle || details?.name || 'an item';
       title = 'Library add request';
       summary = `${requesterName} wants "${itemName}" added to their library.`;
+    } else if (type === 'itemContent') {
+      // The library check stopped a book, PDF, note or file (HAT-1477): say why, so the parent
+      // knows what they would be allowing.
+      const itemName = details?.name || 'an item';
+      const why = details?.checkReason === 'sexual' ? 'sexual content' : 'strong language';
+      title = 'Library check';
+      summary = `${requesterName} asks to open "${itemName}". Kindredly found ${why} in it.`;
     } else if (type === 'earnAccess') {
       // Earn access (HAT-836): the rule's own name is what the parent judges.
       const ruleName = typeof details?.earnAccessRuleName === 'string' ? details.earnAccessRuleName.trim() : '';
@@ -1012,10 +1148,8 @@ class NotificationService {
       // working way to act; newer clients render a dedicated "Review request" button.
       // The summary is text: the child's name, what they asked for and the assistant's reading.
       message: `${escapeHtml(summary)} <a href="${requestPath}">Review request</a>`,
-      emailMessage: `${escapeHtml(summary)}
-        <br/>
-        <br/>
-        <a class="button" href="${config.serverHostname}${requestPath}">Open Request</a>`,
+      // The email's own button is added by `emailBody`; this is only the sentence.
+      emailMessage: escapeHtml(summary),
 
       refInfo: {
         requestId: accessRequestId,
@@ -1035,7 +1169,9 @@ class NotificationService {
                   ? details?.earnAccessRuleName || 'Earn access'
                   : type === 'publishedItem'
                     ? details?.srcTitle || key
-                    : key,
+                    : type === 'itemContent'
+                      ? details?.name || key
+                      : key,
       },
     };
 
@@ -1096,6 +1232,7 @@ class NotificationService {
       MAIN_EMAIL_TEMPLATE,
       [],
       'Kindredly  <noreply@kindredly.ai>',
+      'You were invited to join a family on Kindredly.',
     );
 
     sendEmail(
@@ -1105,6 +1242,7 @@ class NotificationService {
       MAIN_EMAIL_TEMPLATE,
       [],
       'Kindredly  <noreply@kindredly.ai>',
+      'You sent this invitation from your family account.',
     );
   }
 
@@ -1319,6 +1457,7 @@ class NotificationService {
       MAIN_EMAIL_TEMPLATE,
       [],
       config.notificationSourceEmailString,
+      'Someone sent you a friend request on Kindredly.',
     );
   }
 }

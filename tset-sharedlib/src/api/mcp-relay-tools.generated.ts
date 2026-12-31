@@ -3,7 +3,7 @@
 export const MCP_RELAY_TOOLS = [
   {
     "name": "addfile",
-    "description": "Add a file to the library: download it by url, or take bytes already given (fileData with fileType, base64 or a data URL). Only for a small file or one at a public address: for a file you already have (attached in your chat, or made by your code), use uploadFile, which sends it without writing its bytes into a call. With itemId it attaches to that item; without, it makes a new item for the file. The file is encrypted like the app's own uploads, and it reads the link or the given bytes, never the library, so it works with Read your library off. Files over 20 MB are refused. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Add a file to the library: download it by url, or take bytes already given (fileData with fileType, base64 or a data URL). Only for a small file or one at a public address: for a file you already have (attached in your chat, or made by your code), use uploadFile, which sends it without writing its bytes into a call. With itemId it attaches to that item; without, it makes a new item for the file. The file is encrypted like the app's own uploads, and it reads the link or the given bytes, never the library, so it works with Read your library off. Files over 20 MB are refused. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -73,7 +73,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "additemstocollection",
-    "description": "File things that already exist into a collection — library items, and tasks too (a taskId is its item id). They stay in any other collections they are in, so to MOVE one, pass removeFromCollectionId with the collection it is in now (getItem lists it). For things not made yet, pass parentCollectionId to the create tool instead. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "File things that already exist into a collection — library items, and tasks too (a taskId is its item id). They stay in any other collections they are in, so to MOVE one, pass removeFromCollectionId with the collection it is in now (getItem lists it). For things not made yet, pass parentCollectionId to the create tool instead. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -107,7 +107,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "addwork",
-    "description": "Add a book, film, TV series, album or song to the library by its title, or from a store or streaming link the person gave. It finds the work's own page (Wikipedia, or Open Library for a book), saves it with its picture, a short summary and a reference link (IMDb, Open Library), and shows the person a card for it. Stores, libraries and streaming services are added only when the person asks for where to buy, borrow, watch or listen (whereToGet). One already saved is not saved twice. To fill in a bare item already in the library (a book saved with only its name), pass its itemId. Give only what they said: title, and kind, by or year when they said them. When more than one work fits, nothing is saved and the result lists choices: ask which, then call again with its workId. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Add a book, film, TV series, album or song to the library by its title, or from a store or streaming link the person gave. It finds the work's own page (Wikipedia, or Open Library for a book), saves it with its picture, a short summary and a reference link (IMDb, Open Library), and shows the person a card for it. Stores, libraries and streaming services are added only when the person asks for where to buy, borrow, watch or listen (whereToGet). One already saved is not saved twice. To fill in a bare item already in the library (a book saved with only its name), pass its itemId. Give only what they said: title, and kind, by or year when they said them. When more than one work fits, nothing is saved and the result lists choices: ask which, then call again with its workId. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -248,7 +248,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "answeraccessrequest",
-    "description": "Approve or deny a child's request, from listAccessRequests. Approving a site adds it to their library (scope 'page' by default, 'site' for the whole site); approving more time needs minutes; approving an Earn access request opens that rule until it starts over. Other kinds of request can be denied here and approved in the app. Must be confirmed by a guardian. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Approve or deny a child's request, from listAccessRequests. Approving a site adds it to their library (scope 'page' by default, 'site' for the whole site); approving more time needs minutes, and for a page Social media or Low Value blocked it first returns a question to ask the guardian (giveAnyway); approving an Earn access request opens that rule until it starts over. Other kinds of request can be denied here and approved in the app. Must be confirmed by a guardian. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -263,6 +263,14 @@ export const MCP_RELAY_TOOLS = [
         "minutes": {
           "type": "number",
           "description": "For a time request: how many extra minutes today"
+        },
+        "allContent": {
+          "type": "boolean",
+          "description": "For a time request: true gives the time to every limit with time today; by default only the limits the blocked page or app needs"
+        },
+        "giveAnyway": {
+          "type": "boolean",
+          "description": "For a time request from a page Social media or Low Value blocked: true gives that limit the time anyway. Pass it only after the guardian said yes to the question this tool returns; without it nothing is given"
         },
         "scope": {
           "type": "string",
@@ -344,7 +352,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "archiveitem",
-    "description": "Archive library items: they leave the library lists and search, and are kept under Archived, where they can be restored (archived: false). Nothing is deleted. To archive several, pass them all in itemIds (at most 50): the person is asked once for the whole list. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Archive library items: they leave the library lists and search, and are kept under Archived, where they can be restored (archived: false). Nothing is deleted. To archive several, pass them all in itemIds (at most 50): the person is asked once for the whole list. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -371,7 +379,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "blockallaccess",
-    "description": "Block all internet access for a child for N minutes, or indefinitely. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Block all access for a child for N minutes, or indefinitely: every website, and on their phones and computers every app but Task-Related ones. everything also closes Task-Related apps and Kindredly itself. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -382,6 +390,10 @@ export const MCP_RELAY_TOOLS = [
         "minutes": {
           "type": "number",
           "description": "Duration in minutes; 0 means indefinite (default 60)"
+        },
+        "everything": {
+          "type": "boolean",
+          "description": "Also close Task-Related apps and Kindredly itself (default false)"
         },
         "reason": {
           "type": "string",
@@ -522,7 +534,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "createcollection",
-    "description": "Create a collection: a folder other library items and tasks are filed into. Check listCollections first and use one that already fits. Make one before several new things that belong together, then file each of them into it by the collectionId this returns. Tasks or items asked for in the same message as the collection go in it, even unsaid. One with the same name in the same place is reused, not made twice (alreadyExisted). Nest it inside another with parentCollectionId. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Create a collection: a folder other library items and tasks are filed into. Check listCollections first and use one that already fits. Make one before several new things that belong together, then file each of them into it by the collectionId this returns. Tasks or items asked for in the same message as the collection go in it, even unsaid. One with the same name in the same place is reused, not made twice (alreadyExisted). Nest it inside another with parentCollectionId. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -559,7 +571,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "createlesson",
-    "description": "Make a lesson: a short run of steps a child works through, with questions that check understanding. Kindredly writes it in the background from `request` and the optional settings; you never write the lesson, its steps or its questions. Returns the new lesson’s id and the page to open it at once; it fills in about a minute, and the person can open it in Lessons or from the returned path. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Make a lesson: a short run of steps a child works through, with questions that check understanding. Kindredly writes it in the background from `request` and the optional settings; you never write the lesson, its steps or its questions. Returns the new lesson’s id and the page to open it at once; it fills in about a minute, and the person can open it in Lessons or from the returned path. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -601,7 +613,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "createlibraryitem",
-    "description": "Create a library item whose kind is not a plain note, link, or collection — a game, a place, and so on — named by `kind`. For those three, call createNote / createLink / createCollection directly; this tool only delegates to them. For a book, film, TV series, album or song, call addWork. Never for an app: to make an app, call startApp. File it in a collection with parentCollectionId. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Create a library item whose kind is not a plain note, link, or collection — a game, a place, and so on — named by `kind`. For those three, call createNote / createLink / createCollection directly; this tool only delegates to them. For a book, film, TV series, album or song, call addWork. Never for an app: to make an app, call startApp. File it in a collection with parentCollectionId. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -662,7 +674,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "createlink",
-    "description": "Save a web page to the library. The page is read, so the item gets its real title and kind (YouTube video, podcast…) and the result says what was saved. For a book, film, TV series, album or song, even given as a store or streaming link, use addWork instead. File it in a collection with parentCollectionId — a new item almost always belongs in one. To follow a podcast or YouTube channel so new episodes arrive in Feeds, use followFeed instead. If the page is already saved, file that item with addItemsToCollection instead of saving it twice. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Save a web page to the library. The page is read, so the item gets its real title and kind (YouTube video, podcast…) and the result says what was saved. For a book, film, TV series, album or song, even given as a store or streaming link, use addWork instead. File it in a collection with parentCollectionId — a new item almost always belongs in one. To follow a podcast or YouTube channel so new episodes arrive in Feeds, use followFeed instead. If the page is already saved, file that item with addItemsToCollection instead of saving it twice. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -715,7 +727,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "createnote",
-    "description": "Save a text note to the library. Use for anything the user dictates or wants written down — lists, ideas, instructions. File it in a collection with parentCollectionId — a new item almost always belongs in one. To add to a note that exists, use updateItem with appendContent. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Save a text note to the library. Use for anything the user dictates or wants written down — lists, ideas, instructions. File it in a collection with parentCollectionId — a new item almost always belongs in one. To add to a note that exists, use updateItem with appendContent. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -769,7 +781,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "createtask",
-    "description": "Create a task. File it in a collection with parentCollectionId, like any other new item: a task that is part of a project goes in that project's collection, and a task asked for in the same message as a collection goes in that one. Put how it repeats and when it is due in their own fields, never in the title. A task made of several parts (\"work through these PDFs and videos\", \"pack: clothes, toothbrush, book\") is one task with subtasks: parts the person ticks in any order, and the last tick finishes the task. subtasksFromCollectionId makes one subtask per item in a collection. Subtasks are not the task's Attached items or aboutItemId, which are context only. Navigates to the task unless navigate is false. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Create a task. File it in a collection with parentCollectionId, like any other new item: a task that is part of a project goes in that project's collection, and a task asked for in the same message as a collection goes in that one. Put how it repeats and when it is due in their own fields, never in the title. A task made of several parts (\"work through these PDFs and videos\", \"pack: clothes, toothbrush, book\") is one task with subtasks: parts the person ticks in any order, and the last tick finishes the task. subtasksFromCollectionId makes one subtask per item in a collection. Subtasks are not the task's Attached items or aboutItemId, which are context only. Navigates to the task unless navigate is false. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -887,7 +899,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "followfeed",
-    "description": "Follow a podcast, a YouTube channel or a site so its new episodes, videos or posts arrive in Feeds — for the signed-in person only; it cannot subscribe anyone else. Give url: a podcast's page (Apple Podcasts or its own site, or a url from findPodcast), a channel's YouTube address, or a site's address. To follow the channel behind a video, give the video's address; never a guessed one. It also saves the show to the library; pass parentCollectionId only for a collection the user named or one that clearly fits. Following one already followed adds nothing. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Follow a podcast, a YouTube channel or a site so its new episodes, videos or posts arrive in Feeds — for the signed-in person only; it cannot subscribe anyone else. Give url: a podcast's page (Apple Podcasts or its own site, or a url from findPodcast), a channel's YouTube address, or a site's address. To follow the channel behind a video, give the video's address; never a guessed one. It also saves the show to the library; pass parentCollectionId only for a collection the user named or one that clearly fits. Following one already followed adds nothing. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -956,7 +968,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "getchildactivitysummary",
-    "description": "Summarize what a child has been doing lately: total time, most-used sites/apps, and top topics over the last N days. Admin only. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Summarize what a child has been doing lately: total time, most-used sites/apps, and top topics over the last N days. Admin only. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1149,7 +1161,7 @@ export const MCP_RELAY_TOOLS = [
         },
         "ruleId": {
           "type": "string",
-          "description": "Specific usage-limit rule id; omit to apply to all rules"
+          "description": "Specific usage-limit rule id; omit for every limit that gives time today"
         },
         "reason": {
           "type": "string",
@@ -1169,7 +1181,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "hideitem",
-    "description": "Hide a library item from the lists, or show it again (hidden: false). Hiding leaves it in the library under Hidden; nothing is deleted. Needs itemId from searchLibrary. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Hide a library item from the lists, or show it again (hidden: false). Hiding leaves it in the library under Hidden; nothing is deleted. Needs itemId from searchLibrary. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1484,7 +1496,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "pinitem",
-    "description": "Pin a library item to Home, unpin it, or set the whole pinned order. action 'pin' adds it to the end of the Home row, 'unpin' takes it off, 'reorder' replaces the row with itemIds in the order given. Needs itemId from searchLibrary (or getItem). Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Pin a library item to Home, unpin it, or set the whole pinned order. action 'pin' adds it to the end of the Home row, 'unpin' takes it off, 'reorder' replaces the row with itemIds in the order given. Needs itemId from searchLibrary (or getItem). Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1514,7 +1526,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "quickbar",
-    "description": "Add a library item to the Quickbar (the pinned row on Home), or take one off. Removing only takes it off the Quickbar; the item stays in the library. Needs itemId from searchLibrary. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Add a library item to the Quickbar (the pinned row on Home), or take one off. Removing only takes it off the Quickbar; the item stays in the library. Needs itemId from searchLibrary. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1561,7 +1573,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "refreshitem",
-    "description": "Refresh an item's metadata — its title, picture and type — from its link, as the item editor's Refresh does. Use it when an item's title or picture is stale or missing. Needs itemIds (or one itemId) from searchLibrary. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Refresh an item's metadata — its title, picture and type — from its link, as the item editor's Refresh does. Use it when an item's title or picture is stale or missing. Needs itemIds (or one itemId) from searchLibrary. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1584,7 +1596,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "removeitemfromcollection",
-    "description": "Take an item out of one collection. The item stays in the library and in any other collections it is in; nothing is deleted. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Take an item out of one collection. The item stays in the library and in any other collections it is in; nothing is deleted. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -1638,7 +1650,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "saveapp",
-    "description": "Save a Kindredly App: the whole HTML page as text in html (up to 500 KB; read getAppGuide first). Without itemId it makes a new app in the library; with itemId it replaces that app's page with this one. Then call checkApp with the itemId it returns. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Save a Kindredly App: the whole HTML page as text in html (up to 500 KB; read getAppGuide first). Without itemId it makes a new app in the library; with itemId it replaces that app's page with this one. Then call checkApp with the itemId it returns. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2246,7 +2258,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "updateitem",
-    "description": "Change an item already in the library — a note, link, collection or anything else: rename it, change its description or link, or change a note's text. Needs an id from searchLibrary, getItemsInCollection or listCollections. A note's text, read first with getItem: edits changes parts of it, on a note of any length; appendContent adds to the end; content replaces the whole text of a note up to 16,000 characters. The text a change replaces is kept in the note's Version history, where the person can bring it back. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Change an item already in the library — a note, link, collection or anything else: rename it, change its description or link, or change a note's text. Needs an id from searchLibrary, getItemsInCollection or listCollections. A note's text, read first with getItem: edits changes parts of it, on a note of any length; appendContent adds to the end; content replaces the whole text of a note up to 16,000 characters. The text a change replaces is kept in the note's Version history, where the person can bring it back. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -2344,7 +2356,7 @@ export const MCP_RELAY_TOOLS = [
   },
   {
     "name": "uploadfile",
-    "description": "Add a file you already have — one the person attached in your chat, or one your code made — to Kindredly. It returns a one-time link (one file, an hour): show the person the link, and opened in their browser it lets them pick the file, so nothing leaves this conversation. Only send the file yourself with a POST if it is on the person's own computer: curl --data-binary @page.html \"<uploadUrl>\" (a form works too: curl -F file=@page.html \"<uploadUrl>\"). A chat sandbox usually cannot reach Kindredly and the POST fails with a proxy error — do not retry it, show the link. A paid plan can allow the host under Capabilities. An HTML page under 500 KB needs no link: use saveApp with the html. With itemId the file attaches to that item; without, it becomes a new item. For a file at a public address, use addFile with url instead. Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
+    "description": "Add a file you already have — one the person attached in your chat, or one your code made — to Kindredly. It returns a one-time link (one file, an hour): show the person the link, and opened in their browser it lets them pick the file, so nothing leaves this conversation. Only send the file yourself with a POST if it is on the person's own computer: curl --data-binary @page.html \"<uploadUrl>\" (a form works too: curl -F file=@page.html \"<uploadUrl>\"). A chat sandbox usually cannot reach Kindredly and the POST fails with a proxy error — do not retry it, show the link. A paid plan can allow the host under Capabilities. An HTML page under 500 KB needs no link: use saveApp with the html. With itemId the file attaches to that item; without, it becomes a new item. For a file at a public address, use addFile with url instead. Runs at once for an AI app the person allowed in Kindredly. If it is not allowed yet: Kindredly asks the person to tap Agree first, and this call waits up to 45 seconds for it. If it says it is still waiting, tell the person to look in Kindredly, then call again with the same arguments once they say they have.",
     "inputSchema": {
       "type": "object",
       "properties": {

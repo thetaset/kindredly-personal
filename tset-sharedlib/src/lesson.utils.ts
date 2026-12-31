@@ -586,6 +586,8 @@ export interface QuestionGrade {
   points: number;
   /** free_response awaiting an AI grade (no aiResult supplied). */
   needsAiGrading?: boolean;
+  /** free_response the check on a child's words stopped: not counted, never wrong (`AiGradeResult.notGraded`). */
+  notGraded?: boolean;
 }
 
 /** Result of grading an open response with the model (score is 0..1). */
@@ -593,6 +595,11 @@ export interface AiGradeResult {
   score: number;
   correct?: boolean;
   feedback?: string;
+  /**
+   * The check on a child's words stopped the answer before any model read it, and `feedback` is the
+   * help to show them (HAT-1494). It is left out of the score: counted, it was a wrong answer.
+   */
+  notGraded?: boolean;
 }
 
 /**
@@ -615,6 +622,7 @@ export function gradeQuestion(
         if (typeof submitted !== 'string' || !submitted.trim()) return wrong;
         return { correct: false, earned: 0, points, needsAiGrading: true };
       }
+      if (aiResult.notGraded) return { correct: false, earned: 0, points: 0, notGraded: true };
       const clamped = Math.max(0, Math.min(1, aiResult.score));
       const earned = Math.round(clamped * points * 100) / 100;
       return { correct: aiResult.correct ?? clamped >= 0.6, earned, points };
@@ -757,6 +765,8 @@ export interface LessonGradeResponse {
   score: number; // 0..1
   correct: boolean;
   feedback: string;
+  /** See `AiGradeResult.notGraded`. */
+  notGraded?: boolean;
 }
 
 export interface LessonGenResponse {

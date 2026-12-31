@@ -33,6 +33,7 @@ export class CreateUserDto {
   @IsString()
   public loginType: LoginType;
 
+  /** Set by the server's Google or Apple check. A sent one is accepted and ignored (SEC-45). */
   @IsOptional()
   @IsString()
   public loginId?: string;

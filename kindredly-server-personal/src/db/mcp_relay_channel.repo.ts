@@ -20,6 +20,11 @@ export type McpRelayChannelRow = {
   /** What the AI app said it is in its last `initialize` (AIM-1). */
   clientInfo?: McpRelayClientInfo | null;
   clientInfoAt?: Date | null;
+  /**
+   * When the adult granted this AI app (HAT-1506): Allow at sign-in, the token or pairing made in
+   * Settings, or the one Agree an older connection asks for. Null until then. Remove ends it.
+   */
+  grantedAt?: Date | string | null;
 };
 
 /** An MCP client's `clientInfo`, trimmed. */
@@ -115,6 +120,14 @@ export class McpRelayChannelRepo {
     await this.knex('mcp_relay_channel')
       .where({_id: id})
       .update({clientInfo: JSON.stringify(clientInfo), clientInfoAt: this.knex.fn.now()});
+  }
+
+  /** The adult granted this AI app (HAT-1506). Kept until Remove deletes the row. */
+  async setGrantedAt(id: string): Promise<void> {
+    await this.knex('mcp_relay_channel')
+      .where({_id: id})
+      .whereNull('grantedAt')
+      .update({grantedAt: this.knex.fn.now()});
   }
 
   /** Records the day the AI app last called. Callers write at most once a day per connection. */

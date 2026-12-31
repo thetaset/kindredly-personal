@@ -71,6 +71,7 @@ import PasskeyRoute from './routes/passkey.route';
 import EmbeddingCacheRoute from './routes/embedding_cache.route';
 import {authenticateJWTHelper, SIGN_IN_RENEW_HEADER, type TRequest} from '@/utils/auth_utils';
 import {initFirebaseIfConfigured} from '@/base/firebase_init';
+import {companionKeyProblem} from '@/services/companion_signing';
 
 function skipLogging(req) {
   if (req.url.includes('/image/get')) {
@@ -188,6 +189,12 @@ class App {
       logger.info(`======= ENV: ${this.env} =======`);
       logger.info(`🚀 App listening on the port ${this.port}`);
       logger.info(`=================================`);
+      // Installed computers check a guardian's pause and Remove device against the keys they came with
+      // (CHP-22). A box signs with its own, which its computers learn when they are linked.
+      if (this.env === 'production' && !config.privateServer) {
+        const problem = companionKeyProblem();
+        if (problem) logger.error(`[companion-signing] ${problem}`);
+      }
     };
 
     // A box certifies itself and announces itself (BOX-1/3). Both are null on the cloud.

@@ -46,9 +46,15 @@ import {
   sanitizeAssistantRequesterNote,
 } from 'tset-sharedlib/restrictions/assistantReview';
 import {isLikelyChallengeTitle} from 'tset-sharedlib/extraction.pure.utils';
-import {isAiReclassifyReasonCode, isAiReviewableReasonCode} from 'tset-sharedlib/types/reason-code.utils';
+import {isAiReviewableReasonCode} from 'tset-sharedlib/types/reason-code.utils';
 import {classifySocialMediaUrl} from 'tset-sharedlib/restrictions/socialMedia';
 import {buildPatternsForUrlScope, resolveAssistantScope} from 'tset-sharedlib/url.utils';
+import {
+  CATEGORY_CHECK_TARGETS,
+  categoryRuleTarget,
+  isCategoryCheckOn,
+  mayCheckCategory,
+} from 'tset-sharedlib/restrictions/categoryCheck';
 import type {AssistantGrantScope} from 'tset-sharedlib/url.utils';
 import type {
   AccessRequestAiDecision,
@@ -82,7 +88,7 @@ const APPROVE_CONFIDENCE_FLOOR = 0.75;
  * outside this pair is not corrected to the nearest allowed value — it is
  * treated as no proposal, and the request goes to the parent.
  */
-const RECLASSIFY_TARGETS = ['eduval_educational', 'eduval_task'] as const;
+const RECLASSIFY_TARGETS = CATEGORY_CHECK_TARGETS;
 
 export type AssistantReclassifyEduValue = (typeof RECLASSIFY_TARGETS)[number];
 
@@ -139,7 +145,7 @@ export type AssistantReviewSubject = {
 };
 
 export type AssistantReviewOutcome =
-  | {kind: 'skipped'; reason: 'not-url' | 'ineligible' | 'disabled' | 'account-not-eligible'}
+  | {kind: 'skipped'; reason: 'not-url' | 'ineligible' | 'disabled' | 'account-not-eligible' | 'already-changed'}
   | {kind: 'decided'; aiReview: AccessRequestAiReview; remainingThisWeek: number | null};
 
 type PageInputs = {
@@ -368,6 +374,12 @@ class AccessRequestReviewService {
     }
   }
 
+  /** Is the AI category check on for this child? No mode and no guidelines: see `categoryCheck.ts`. */
+  private async categoryCheckOn(ctx: RequestContext, targetUserId: string): Promise<boolean> {
+    const targetUser = await ctx.getUserById(targetUserId).catch(() => null);
+    return isCategoryCheckOn((targetUser as any)?.options);
+  }
+
   /**
    * Whether this account may use the assistant at all.
    *
@@ -397,12 +409,13 @@ class AccessRequestReviewService {
    *
    * `'grant'` is the original job: a site request, for a block a parent could
    * have pre-answered in writing. `'reclassify'` is the category case — a child
-   * out of time for one kind of screen time, on a page that may not be that kind
-   * of thing. It arrives as a `time` request because that is what a usage-limit
-   * block produces, and it carries a URL, which is what makes it answerable.
+   * out of time for one kind of screen time, who says this page is not that kind
+   * of thing (HAT-1579). It arrives as a `time` request because that is what a
+   * usage-limit block produces, and it carries a URL, which is what makes it
+   * answerable.
    *
-   * A time request with no URL is a plain ask for more minutes and stays a
-   * question for a parent: there is nothing to look at and nothing to correct.
+   * A time request that does not say so is a plain ask for more minutes and stays
+   * a question for a parent.
    */
   eligibilityFor(subject: AssistantReviewSubject): 'grant' | 'reclassify' | null {
     const requestType = subject.requestType || 'url';
@@ -417,7 +430,7 @@ class AccessRequestReviewService {
       return isAiReviewableReasonCode(reasonCode) ? 'grant' : null;
     }
 
-    if (requestType === 'time' && subject.details?.url && isAiReclassifyReasonCode(reasonCode)) {
+    if (requestType === 'time' && mayCheckCategory(subject.details)) {
       return 'reclassify';
     }
 
@@ -503,18 +516,21 @@ class AccessRequestReviewService {
   async statusForUser(
     ctx: RequestContext,
     targetUserId: string,
-  ): Promise<{enabled: boolean; remainingThisWeek: number | null}> {
-    const settings = await this.getSettings(ctx, targetUserId);
-    if (!settings.enabled) return {enabled: false, remainingThisWeek: null};
+  ): Promise<{enabled: boolean; categoryCheck: boolean; remainingThisWeek: number | null}> {
+    const off = {enabled: false, categoryCheck: false, remainingThisWeek: null};
+    const [settings, categoryCheck] = await Promise.all([
+      this.getSettings(ctx, targetUserId),
+      this.categoryCheckOn(ctx, targetUserId),
+    ]);
+    if (!settings.enabled && !categoryCheck) return off;
 
     const account = await ctx.getAccount().catch(() => null);
-    if (!this.canAccountUseAssistantReview(account)) {
-      return {enabled: false, remainingThisWeek: null};
-    }
+    if (!this.canAccountUseAssistantReview(account)) return off;
 
     const allowance = getAssistantWeeklyAllowance((account as any)?.accountType);
     return {
-      enabled: true,
+      enabled: settings.enabled,
+      categoryCheck,
       remainingThisWeek: await this.remainingWeeklyAllowance(ctx, targetUserId, allowance),
     };
   }
@@ -626,6 +642,7 @@ class AccessRequestReviewService {
       input: {
         childAgeBand: ageBand,
         blockReason: subject.details?.reasonCode || 'unknown',
+        // Empty for a category question: what a page is does not depend on what a parent allows.
         parentGuidelines: settings.guidelines,
         /*
          * The floor, sent from here rather than written into the prompt, because the
@@ -785,8 +802,11 @@ class AccessRequestReviewService {
     const mode = this.eligibilityFor(subject);
     if (!mode) return {kind: 'skipped', reason: 'ineligible'};
 
-    const settings = await this.getSettings(ctx, subject.targetUserId);
-    if (!settings.enabled || !settings.guidelines) return {kind: 'skipped', reason: 'disabled'};
+    const settings =
+      mode === 'reclassify'
+        ? {enabled: await this.categoryCheckOn(ctx, subject.targetUserId), guidelines: ''}
+        : await this.getSettings(ctx, subject.targetUserId);
+    if (!settings.enabled || (mode === 'grant' && !settings.guidelines)) return {kind: 'skipped', reason: 'disabled'};
 
     const account = await ctx.getAccount().catch(() => null);
     if (!this.canAccountUseAssistantReview(account)) {
@@ -852,6 +872,13 @@ class AccessRequestReviewService {
       );
     }
 
+    // What a page is can't be judged from its address: asked about a page that does not exist, the
+    // model read "learn-to-code" in the link and was 82% sure it was a lesson (HAT-1579). With
+    // nothing from the page itself, a parent looks.
+    if (mode === 'reclassify' && !inputs.title && !inputs.description) {
+      return defer('error', "Couldn't read this page.", {inputs}, remaining);
+    }
+
     const targetUser = await ctx.getUserById(subject.targetUserId).catch(() => null);
     const ageBand = ageBandForDob(((targetUser as any)?.dob || null) as DateOfBirth | null);
     const {input, note} = this.buildModelInput(subject, settings, inputs, ageBand, mode);
@@ -911,13 +938,18 @@ class AccessRequestReviewService {
         reasonForChild: verdict.reasonForChild,
         confidence: verdict.confidence,
         matchedGuideline: verdict.matchedGuideline,
-        suggestedGuideline: verdict.suggestedGuideline,
+        // A guideline would not have answered a category question, so none is offered for one.
+        suggestedGuideline: mode === 'grant' ? verdict.suggestedGuideline : null,
         // How wide the assistant acted: what an approval opened, or what a
         // correction recategorized. A hand-off changed nothing, so it has no
         // width. Both go through the same cap, so the two answers to "how much
         // of this site" cannot drift apart.
         grantedScope:
-          verdict.decision === 'leave_for_parent' ? null : resolveAssistantScope(verdict.proposedScope, url),
+          verdict.decision === 'leave_for_parent'
+            ? null
+            : verdict.decision === 'reclassify'
+              ? categoryRuleTarget(url, verdict.proposedScope)?.scope || 'specific'
+              : resolveAssistantScope(verdict.proposedScope, url),
         reclassifiedEduValue: verdict.reclassifiedEduValue,
         model,
         guidelines,
@@ -1033,15 +1065,19 @@ class AccessRequestReviewService {
     eduValue: AssistantReclassifyEduValue,
     scope: AssistantGrantScope,
   ): Promise<string | null> {
-    const host = hostFromUrl(url);
-    if (!host) throw new Error('Cannot reclassify a URL with no host');
-
     // Same two widths the grant path uses, so "how much did the assistant open"
     // and "how much did the assistant recategorize" mean the same thing to a
-    // parent reading either one.
-    const targetKind = scope === 'site' ? 'domain' : 'url_prefix';
-    const targetValue = scope === 'site' ? host : url;
-    const safeValue = targetValue.replace(/[^a-zA-Z0-9:_-]+/g, '_').slice(0, 120);
+    // parent reading either one. A page is that page alone: one YouTube video,
+    // never every video.
+    const target = categoryRuleTarget(url, scope === 'site' ? 'site' : 'page');
+    if (!target) throw new Error('Cannot reclassify an address that is not a web page');
+    const {targetKind, targetValue} = target;
+    // Hashed when it is cut short: two long addresses that start alike are two pages.
+    const readable = targetValue.replace(/[^a-zA-Z0-9:_-]+/g, '_');
+    const safeValue =
+      readable.length <= 120
+        ? readable
+        : `${readable.slice(0, 100)}_${createHash('sha256').update(targetValue).digest('hex').slice(0, 16)}`;
     const now = new Date().toISOString();
 
     const {entry} = await this.familyPolicyRuleService.upsert(await this.resolveGrantOwnerContext(ctx, targetUserId), {
@@ -1056,7 +1092,7 @@ class AccessRequestReviewService {
         userIds: [targetUserId],
         enabled: true,
         source: 'assistant_review',
-        note: 'Set by AI request review when this page was asked about.',
+        note: 'Set by the AI category check when this page was asked about.',
         createdAt: now,
         updatedAt: now,
       },

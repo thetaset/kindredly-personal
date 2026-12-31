@@ -51,6 +51,8 @@ export function cloudOnlyRoutes(): Routes[] {
   // a box was going to serve.
   const AIRoute = require('./client/ai.route').default; // personal-optional: guarded
   const MediaBannerRoute = require('./media_banner.route').default; // personal-optional: guarded
+  // Rooms for the games on the website (HAT-1526): the website is the cloud's, so a box has none.
+  const GameRoomRoute = require('./game_room.route').default; // personal-optional: guarded
   /* eslint-enable @typescript-eslint/no-var-requires */
 
   return [
@@ -70,5 +72,6 @@ export function cloudOnlyRoutes(): Routes[] {
     new ReviewRoute(),
     new AIRoute(),
     new MediaBannerRoute(),
+    new GameRoomRoute(),
   ];
 }

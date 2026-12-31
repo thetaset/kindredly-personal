@@ -262,6 +262,15 @@ export function browsersLevelOf(
 }
 
 /**
+ * Which computers get Browser lockdown's rules (CHP-3): every child's, at every Browsers setting, Any
+ * browser included, so the setting is not an input. Never an admin's own. A link that doesn't say who
+ * it is for counts as a child's.
+ */
+export function browserRulesWanted(linkedUserType: string | undefined): boolean {
+  return linkedUserType !== 'admin'
+}
+
+/**
  * Whether an app type is blocked, for an app on `platform` or, without one, for the type's own row.
  * Browsers follow the Browsers setting (HAT-1348): blocked on a phone unless it is Any browser, and
  * never app-blocked on a computer, where the Companion closes a browser with no Kindredly in it.

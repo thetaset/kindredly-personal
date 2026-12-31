@@ -1,0 +1,1 @@
+const s="features.reuseOpenTabs.mode",t="features.reuseOpenTabs.enabled",i=["ask","existing","new"],r="ask";function a(e){return e==="ask"||e==="existing"||e==="new"}function E(e,n){return a(e)?e:n===!0?"existing":n===!1?"new":r}function _(e){return{[s]:e,[t]:e==="existing"}}export{s as O,t as R,i as a,a as i,_ as o,E as r};

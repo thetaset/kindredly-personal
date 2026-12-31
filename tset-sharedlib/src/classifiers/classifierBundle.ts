@@ -32,6 +32,8 @@ export type ClassifierSetPage = {
   youtubeGenre?: string;
   /** The keywords the content script derived from the page's whole text when it was captured (CLS-40). */
   keywords?: string[];
+  /** The extractor version that captured the page (extractors.ts's PAGE_CAPTURE_VERSION; CLS-40); absent for a page captured before versions. */
+  captureVersion?: string;
 };
 
 /** The score a version got on a set in Node, recorded by `classify:bundle`. */

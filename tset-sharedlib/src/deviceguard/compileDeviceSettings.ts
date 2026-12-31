@@ -53,6 +53,7 @@ import {
   resolveAppIds,
   type CategoryExpansion,
 } from './deviceRuleCompiler'
+import { runningOutReminderMinutes } from '../restrictions/runningOutReminder'
 
 /** Bump together with the device parsers, like `RULESET_FORMAT_VERSION` in the rule sync. */
 export const COMPILED_RULESET_VERSION = 1
@@ -101,9 +102,11 @@ function offsetFormatter(timeZone: string): Intl.DateTimeFormat {
 }
 
 /**
- * The next moment the compiled ruleset goes stale on its own: bonus time, a reward rule or a pause
- * expiring. The family day ending is checked separately, by date. Mirrors Guard's `nextExpiryMs`; the
- * computer Companion and the iPhone Companion both read this one.
+ * The next moment the compiled ruleset goes stale on its own: bonus time, a reward rule, a pause or
+ * Block all access expiring. The family day ending is checked separately, by date. Line for line
+ * Guard's `nextExpiryMs`; the computer Companion and the iPhone Companion both read this one. It
+ * missed the end of "Pause all restrictions" and of Block all access until HAT-737 finding 5, so a
+ * computer kept either in force past its end until something else made it compile again.
  */
 export function nextExpiryMs(settings: DeviceSettings, nowMs: number): number | null {
   const candidates: number[] = []
@@ -118,6 +121,10 @@ export function nextExpiryMs(settings: DeviceSettings, nowMs: number): number | 
   const access = settings.accessControlSettings || {}
   const pauseEnds = Number(access.disableUsageLimitsExpires)
   if (access.disableUsageLimits === true && pauseEnds > nowMs) candidates.push(pauseEnds)
+  const restrictionsPauseEnds = Number(access.disableRestrictionsExpires)
+  if (access.disableRestrictions === true && restrictionsPauseEnds > nowMs) candidates.push(restrictionsPauseEnds)
+  const blockAllEnds = Number(access.restrictAllExpires)
+  if (access.restrictAll === true && blockAllEnds > nowMs) candidates.push(blockAllEnds)
   return candidates.length ? Math.min(...candidates) : null
 }
 
@@ -166,8 +173,8 @@ export function isPaused(settings: DeviceSettings, nowMs: number): boolean {
  *   `restrictAll` — the browser checks it first and never reaches the pause.
  * - Then the pause: on with no expiry, or with an expiry still ahead.
  *
- * The device cannot block everything yet, so under "Block all access" the most it does is decline
- * to pause. It never lifts blocks the browser is holding closed.
+ * What "Block all access" closes is compiled on its own (`compileBlockAll`), so here the most it
+ * does is decline to pause. It never lifts blocks the browser is holding closed.
  *
  * Distinct from `isPaused`, which is "Pause just usage limits" and deliberately leaves app blocks up.
  */
@@ -285,7 +292,9 @@ export function compileDeviceSettings(input: DeviceSettingsCompileInput): Compil
   // The Browsers setting as chosen (HAT-1348), for a computer; a phone's half is in `appPolicy`.
   const browsers = chosenBrowsersLevel(policy)
   const withBrowsers = browsers ? { ...withCheckin, browsers } : withCheckin
-  return restrictionsPause ? { ...withBrowsers, restrictionsPause } : withBrowsers
+  // The parent's running-out reminder, as the web page's timer reads it (HAT-737, finding 3).
+  const withReminder = { ...withBrowsers, runningOutWarnMs: runningOutReminderMinutes(access.usageStatusIndicatorThresholdMin) * 60_000 }
+  return restrictionsPause ? { ...withReminder, restrictionsPause } : withReminder
 }
 
 /**
@@ -304,6 +313,10 @@ export function compileDeviceSettings(input: DeviceSettingsCompileInput): Compil
  * VPN & proxy and Remote access close too (HAT-1436, founder 2026-11-30): their Usage type is
  * Unknown, which kept them open, though each one reaches what Block all access closes. A guardian
  * who filed one as Task-Related keeps it open, as any Task-Related app.
+ *
+ * Everything (HAT-1578, `restrictAllEverything`): every app in the catalog, Task-Related and Unknown
+ * ones too. The floor still comes first, so calls, emergency calls, Kindredly and the Companion stay;
+ * on a computer the engine leaves a browser with Kindredly in it to Kindredly (`kindredlyBrowsers`).
  */
 export const BLOCK_ALL_OPEN_EDU_VALUES: ReadonlySet<EduValue> = new Set<EduValue>(['eduval_task', 'eduval_unknown'])
 
@@ -311,13 +324,16 @@ export const BLOCK_ALL_OPEN_EDU_VALUES: ReadonlySet<EduValue> = new Set<EduValue
 export const BLOCK_ALL_CLOSED_APP_TYPES: ReadonlySet<string> = new Set(['vpn', 'remote'])
 
 export function compileBlockAll(
-  access: { restrictAll?: boolean; restrictAllExpires?: number } | null | undefined,
+  access: { restrictAll?: boolean; restrictAllExpires?: number; restrictAllEverything?: boolean } | null | undefined,
   catalog: AppCatalogEntry[],
   nowMs: number,
 ): CompiledDeviceRuleSet['blockAll'] | null {
   if (access?.restrictAll !== true) return null
   const untilMs = Number(access.restrictAllExpires) || 0
   if (untilMs && untilMs <= nowMs) return null
+  if (access.restrictAllEverything === true) {
+    return { untilMs, appIds: [...new Set(catalog.map(catalogAppId))].sort(), everything: true }
+  }
   const appIds = catalog
     .filter(
       (app) =>

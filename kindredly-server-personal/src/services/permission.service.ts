@@ -2,8 +2,10 @@ import {config} from '@/config';
 import {KEY_DIL} from '@/templates/email.templates';
 
 import {ItemRepo} from '@/db/item.repo';
+import {FriendRepo} from '@/db/friend.repo';
 import {ItemFeedbackRepo} from '@/db/item_feedback.repo';
 import {ItemRelationRepo} from '@/db/item_relation.repo';
+import {PostRepo} from '@/db/post.repo';
 import {UserRepo} from '@/db/user.repo';
 import {UserPermRepo} from '@/db/user_perm.repo';
 import Item from 'tset-sharedlib/schemas/public/Item';
@@ -76,6 +78,8 @@ class PermissionService {
   private permissions = new UserPermRepo();
   private users = new UserRepo();
   private itemFeedbackRepo = new ItemFeedbackRepo();
+  private posts = new PostRepo();
+  private friends = new FriendRepo();
 
   //------------------------
   //----User Permissions----
@@ -341,7 +345,7 @@ class PermissionService {
   // NOTE Should not be used for collections (collections don't inherit permissions)
   private async ___listPermissionInheritedFromParentCollection(
     itemId: string,
-  ): Promise<{itemId: string; userId: string; permission: string}[]> {
+  ): Promise<{itemId: string; userId: string; permission: string; notInLibrary: boolean}[]> {
     const q = this.itemRelations
       .query()
       .from('item_relation')
@@ -358,6 +362,13 @@ class PermissionService {
         userId: ownerInfo.ownerId,
         permission: PermissionType.owner,
         itemId: ownerInfo.collectionId,
+        // Their own collection, taken out of their library: its row says so.
+        notInLibrary: parentPermissions.some(
+          (perm) =>
+            perm.collectionId === ownerInfo.collectionId &&
+            perm.userId === ownerInfo.ownerId &&
+            perm.notInLibrary === true,
+        ),
       });
     }
 
@@ -367,6 +378,7 @@ class PermissionService {
           userId: perm.userId,
           permission: perm.permission,
           itemId: perm.collectionId,
+          notInLibrary: perm.notInLibrary === true,
         });
       }
     }
@@ -393,6 +405,8 @@ class PermissionService {
         if (existingPerm.permission == PermissionType.viewer && perm.permission == PermissionType.editor) {
           existingPerm.permission = PermissionType.editor;
         }
+        // One collection of theirs that holds it is enough to have it.
+        if (!perm.notInLibrary) delete existingPerm.notInLibrary;
         permLookup[perm.userId] = existingPerm;
       } else {
         //can't inherit owner permission
@@ -403,6 +417,8 @@ class PermissionService {
           direct: false,
           inheritedFrom: [perm.itemId],
           permission: permission,
+          // A collection that waits for them, or that they took out, brings its items no further than itself.
+          ...(perm.notInLibrary ? {notInLibrary: true} : {}),
         };
       }
     }
@@ -664,6 +680,8 @@ class PermissionService {
     dontOverride = false,
     allowCrossAccountShare = false,
     notInLibrary = false,
+    sharedByUserId: string | null = ctx.currentUserId,
+    givenByPost = false,
   ) {
     if (!itemId) {
       throw 'Item id not specified';
@@ -711,8 +729,9 @@ class PermissionService {
       userId: targetUserId,
       itemId: itemId,
       permission: permission,
-      sharedByUserId: ctx.currentUserId,
+      sharedByUserId,
       notInLibrary,
+      givenByPost: givenByPost || null,
     };
 
     await this.permissions.create(info);
@@ -744,6 +763,10 @@ class PermissionService {
     const hasEditPermission = await this._hasEditPermissionDirectOrAsAdmin(ctx, itemId);
     if (!hasEditPermission) {
       throw Error("User doesn't have permission to transfer ownership of this item");
+    }
+    // What a child in library mode owns opens for them, so only a guardian makes them the owner.
+    if (!(await ctx.isAdmin()) && this.isLibraryOnlyChild(await ctx.getUserById(newOwnerId))) {
+      throw new HttpException(403, 'Only a parent can make them the owner');
     }
 
     let oldOwnerId = item.userId;
@@ -802,6 +825,54 @@ class PermissionService {
     return true;
   }
 
+  /** A child whose library is what lets them open a site. */
+  private isLibraryOnlyChild(user: any): boolean {
+    return user?.type === UserType.restricted && user?.options?.whitelistingEnabled === true;
+  }
+
+  /**
+   * Whether a role given to someone by name leaves the item out of the person's library, and who it is recorded
+   * as shared by. A guardian's choice puts it in. Anyone else's changes only the role: a child in
+   * library mode has it in their library only by a guardian's yes, so a brother or sister giving them
+   * Editor on a link that waits for them must not open it (HAT-1538).
+   */
+  async _libraryStateForRole(
+    ctx: RequestContext,
+    targetUserId: string,
+    itemId: string,
+  ): Promise<{notInLibrary: boolean; sharedByUserId: string | null}> {
+    const given = {notInLibrary: false, sharedByUserId: ctx.currentUserId};
+    if (await ctx.isAdmin()) return given;
+    if (!this.isLibraryOnlyChild(await ctx.getUserById(targetUserId))) return given;
+
+    const row = await this.permissions.findById(this.createPermissionKey(targetUserId, itemId));
+    if (row) return {notInLibrary: row.notInLibrary === true, sharedByUserId: row.sharedByUserId ?? null};
+    return {...given, notInLibrary: !(await this.isInLibraryForUser(ctx, targetUserId, itemId))};
+  }
+
+  /**
+   * The same for the people of the collections a new one goes in, whom nobody named. It is in the
+   * library of whoever has one of those collections in theirs, and waits for whoever they all wait for.
+   */
+  async _libraryStateFromParents(
+    ctx: RequestContext,
+    targetUserId: string,
+    itemId: string,
+    parentRows: Array<{notInLibrary?: boolean | null; sharedByUserId?: string | null}>,
+  ): Promise<{notInLibrary: boolean; sharedByUserId: string | null}> {
+    // The second arrival of the same create leaves what was decided about it since.
+    const row = await this.permissions.findById(this.createPermissionKey(targetUserId, itemId));
+    if (row) return {notInLibrary: row.notInLibrary === true, sharedByUserId: row.sharedByUserId ?? null};
+    if (parentRows.length === 0 || parentRows.some((parent) => parent.notInLibrary !== true)) {
+      return {notInLibrary: false, sharedByUserId: ctx.currentUserId};
+    }
+    return {
+      notInLibrary: true,
+      // Never nobody: a child may put back what nobody shared, as something they took out themselves.
+      sharedByUserId: parentRows.find((parent) => parent.sharedByUserId)?.sharedByUserId ?? ctx.currentUserId,
+    };
+  }
+
   // ROUTE-METHOD
   async updateItemPermissions(ctx: RequestContext, itemId: string, permissionUpdates: any[]) {
     const item = await this.itemRepo.findById(itemId);
@@ -830,10 +901,18 @@ class PermissionService {
 
     const existingPermissions = await this._listAllDirectPermissionsForAllUsersPermissionToItem(itemId);
     const currentPermissionsMap = Object.fromEntries(existingPermissions.map((v) => [v.userId, v]));
+    const friendsTakenOff: string[] = [];
 
     for (const entry of permissionUpdates) {
       if (!entry.permission || entry.permission == 'REMOVE') {
         await this._removeUserPermission(entry.userId, itemId);
+        // Granting logs this in `_setUserPermission`; taking back logged nothing, so a child's device
+        // went on opening the item from its own copy of the library (HAT-1538).
+        await this.changeLog.logItemChangeForUserIds([entry.userId], [itemId]);
+        if (item.visibility === 'network' && entry.userId !== item.userId) {
+          const person = await ctx.getUserById(entry.userId).catch(() => null);
+          if (person?.accountId && person.accountId !== item.accountId) friendsTakenOff.push(entry.userId);
+        }
 
         try {
           await AuditLogService.instance.log(ctx, {
@@ -846,12 +925,17 @@ class PermissionService {
           console.error('audit_log: failed to log permission.remove', e);
         }
       } else {
-        const newPermissions = {};
-        newPermissions[itemId] = {
-          id: itemId,
-          permission: entry.permission,
-        };
-        await this._setUserPermissionList(ctx, entry.userId, newPermissions);
+        const {notInLibrary, sharedByUserId} = await this._libraryStateForRole(ctx, entry.userId, itemId);
+        await this._setUserPermission(
+          ctx,
+          entry.userId,
+          itemId,
+          entry.permission,
+          false,
+          false,
+          notInLibrary,
+          sharedByUserId,
+        );
 
         try {
           await AuditLogService.instance.log(ctx, {
@@ -865,11 +949,165 @@ class PermissionService {
         }
         if (!(entry.userId in currentPermissionsMap && ctx.currentUserId != entry.userId)) {
           //only if newly added to permissions
-          this._sendShareNotification(ctx, entry.userId, item).catch((e) => {
+          this._sendShareNotification(ctx, entry.userId, item, notInLibrary).catch((e) => {
             console.error('Error sending share notification', e);
           });
         }
       }
+    }
+
+    if (friendsTakenOff.length > 0) await this.closeToOtherFriends(ctx, item, friendsTakenOff);
+  }
+
+  /**
+   * Sharing with one friend used to open the item to every friend (`visibility: 'network'`), so
+   * taking that friend off left it open to them (HAT-1557). Friends who were given it by name keep
+   * it by their own row, and so do those it was sent to in a post, who had no row until now. What
+   * is in a Showcase is open to every friend on purpose and stays so.
+   *
+   * Each one sent it in a post keeps it while they are still a friend of whoever sent the post, and
+   * the row says that person shared it. Checked against the friends of whoever takes a friend off
+   * here, a guardian who is not a friend of their child's friends took the item from all of them
+   * (HAT-1576), and a row recorded as the guardian's stayed when the child and that friend stopped
+   * being friends (`removeSharesBetween`).
+   */
+  private async closeToOtherFriends(ctx: RequestContext, item: Item, takenOff: string[]) {
+    if (await this.isInShowcase(item)) return;
+
+    const familyIds = new Set((await this.users.listByAccountId(item.accountId)).map((user) => user._id));
+    const posts = await this.posts
+      .query()
+      .whereIn('userId', [...familyIds])
+      .whereNull('deletedAt')
+      .whereRaw('"attachedItems"::text LIKE ?', [`%${item._id}%`])
+      .select('userId', 'sharedWith');
+    const friendsOf = new Map<string, Set<string>>();
+    const sentBy = new Map<string, string>();
+    for (const post of posts) {
+      if (!post.userId || !Array.isArray(post.sharedWith)) continue;
+      if (!friendsOf.has(post.userId)) {
+        const rows = await this.friends.listFriendIds(post.userId);
+        friendsOf.set(post.userId, new Set(rows.map((row) => row.friendUserId)));
+      }
+      for (const userId of post.sharedWith) {
+        if (!userId || familyIds.has(userId) || takenOff.includes(userId) || sentBy.has(userId)) continue;
+        if (friendsOf.get(post.userId)!.has(userId)) sentBy.set(userId, post.userId);
+      }
+    }
+    for (const [userId, senderId] of sentBy) {
+      await this._setUserPermission(ctx, userId, item._id, PermissionType.viewer, true, true, true, senderId);
+    }
+
+    // A collection stays where the family finds it, on its owner's profile; an item has no such setting.
+    const visibility = item.type === ItemTypeEnum.collection ? 'shared' : 'private';
+    await this.itemRepo.updateWithId(item._id, {visibility} as any);
+    await this.changeLog.logItemChangeForUserIds([item.userId], [item._id]);
+  }
+
+  /** In a Showcase, or in a collection that is, at any depth. */
+  private async isInShowcase(item: Item): Promise<boolean> {
+    const visited = new Set<string>();
+    let level: Item[] = [item];
+    while (level.length > 0 && visited.size < 75) {
+      if (level.some((parent) => parent.subType === 'defaultShowcaseCollection')) return true;
+      level.forEach((parent) => visited.add(parent._id));
+      const relations = await this.itemRelations.query().whereIn(
+        'itemId',
+        level.map((parent) => parent._id),
+      );
+      const parentIds = [...new Set(relations.map((relation) => relation.collectionId))].filter(
+        (id) => id && !visited.has(id),
+      );
+      level = parentIds.length > 0 ? await this.itemRepo.findWhereIdIn(parentIds) : [];
+    }
+    return false;
+  }
+
+  /**
+   * Two people who stop being friends lose what each gave the other: the rows on what the other
+   * owns, and those the other's own sharing made. Family rows are never touched, and neither is a
+   * row on what the holder owns: it is what keeps their copy of a link from the other's post out of
+   * their library (`createPostAttachmentCopy`), and without it the copy was in it (CRF-1).
+   */
+  async removeSharesBetween(userId: string, otherUserId: string) {
+    const [user, other] = await Promise.all([this.users.findById(userId), this.users.findById(otherUserId)]);
+    if (!user?.accountId || !other?.accountId || user.accountId === other.accountId) return;
+
+    for (const [holder, giver] of [
+      [userId, otherUserId],
+      [otherUserId, userId],
+    ]) {
+      const rows = await this.permissions
+        .query()
+        .from('user_perm')
+        .join('item', 'item._id', 'user_perm.itemId')
+        .where('user_perm.userId', holder)
+        .where((given) =>
+          given
+            .where('item.userId', giver)
+            .orWhere((shared) => shared.where('user_perm.sharedByUserId', giver).whereNot('item.userId', holder)),
+        )
+        .select('user_perm._id as _id', 'user_perm.itemId as itemId');
+      if (rows.length === 0) continue;
+      await this.permissions
+        .query()
+        .whereIn(
+          '_id',
+          rows.map((row) => row._id),
+        )
+        .delete();
+      await this.changeLog.logItemChangeForUserIds(
+        [holder],
+        rows.map((row) => row.itemId),
+      );
+    }
+  }
+
+  /**
+   * Friends taken off a post, or on one that is deleted, lose what only posts gave them (CRF-15):
+   * they had the item, and what was added to a collection later, after the post was gone from their
+   * feed. `postIds` are the posts it goes with. A row stays when another live post from the item's
+   * family still gives it to them, when it was shared by name, or when it is from before posts were
+   * recorded. Called before the post changes, so a failure leaves both as they were.
+   */
+  async takeBackPostShares(postIds: string[], itemIds: string[], userIds: string[]) {
+    if (postIds.length === 0 || itemIds.length === 0 || userIds.length === 0) return;
+    const rows: Array<{_id: string; userId: string; itemId: string}> = await this.permissions
+      .query()
+      .whereIn('userId', userIds)
+      .whereIn('itemId', itemIds)
+      .where('givenByPost', true)
+      .select('_id', 'userId', 'itemId');
+
+    for (const itemId of new Set(rows.map((row) => row.itemId))) {
+      const item = await this.itemRepo.findById(itemId);
+      const family = item?.accountId ? await this.users.listByAccountId(item.accountId) : [];
+      const otherPosts = await this.posts
+        .query()
+        .whereIn(
+          'userId',
+          family.map((user) => user._id),
+        )
+        .whereNotIn('_id', postIds)
+        .whereNull('deletedAt')
+        // An older post holds its attachments in `data`.
+        .whereRaw('("attachedItems"::text LIKE ? OR "data"::text LIKE ?)', [`%${itemId}%`, `%${itemId}%`])
+        .select('sharedWith');
+      const stillGiven = new Set(otherPosts.flatMap((post) => (Array.isArray(post.sharedWith) ? post.sharedWith : [])));
+
+      const gone = rows.filter((row) => row.itemId === itemId && !stillGiven.has(row.userId));
+      if (gone.length === 0) continue;
+      await this.permissions
+        .query()
+        .whereIn(
+          '_id',
+          gone.map((row) => row._id),
+        )
+        .delete();
+      await this.changeLog.logItemChangeForUserIds(
+        gone.map((row) => row.userId),
+        [itemId],
+      );
     }
   }
 
@@ -879,11 +1117,13 @@ class PermissionService {
     itemId: string,
     targetUserIds: string[],
     permission = PermissionType.editor,
-    skipFeedEntry = false,
+    skipNotification = false,
     viewerIfRestricted = false,
     notInLibrary = false,
     forceViewerForCrossAccount = false,
     allowSameAccountNonAdminShare = false,
+    /** A post gives it to a friend, who loses it with the post (`takeBackPostShares`). */
+    givenByPost = false,
   ) {
     if (!targetUserIds || targetUserIds.length == 0) return;
 
@@ -906,11 +1146,12 @@ class PermissionService {
           targetUserId,
           item,
           permission,
-          skipFeedEntry,
+          skipNotification,
           viewerIfRestricted,
           notInLibrary,
           forceViewerForCrossAccount,
           allowSameAccountNonAdminShare,
+          givenByPost,
         );
     }
   }
@@ -920,11 +1161,12 @@ class PermissionService {
     targetUserId: string,
     item: Item,
     permission: PermissionType,
-    skipFeedEntry = false,
+    skipNotification = false,
     viewerIfRestricted = false,
     notInLibrary = false,
     forceViewerForCrossAccount = false,
     allowSameAccountNonAdminShare = false,
+    givenByPost = false,
   ) {
     const targetUser = await ctx.getUserById(targetUserId);
     if (!targetUser || targetUser.deleted) {
@@ -973,7 +1215,21 @@ class PermissionService {
       true,
       !isTargetInSameAccount,
       notInLibrary,
+      ctx.currentUserId,
+      givenByPost && !isTargetInSameAccount,
     );
+    // A share leaves a row the friend already has as it is. Given by name now, it no longer goes with
+    // the post that made it.
+    if (!isTargetInSameAccount && !givenByPost) {
+      await this.permissions
+        .query()
+        .where({_id: this.createPermissionKey(targetUserId, item._id), givenByPost: true} as any)
+        .update({givenByPost: null} as any);
+    }
+
+    // A post says what it shares in its own notice (HAT-1538): one more for each link in it said the
+    // same thing again.
+    if (skipNotification) return;
 
     this._sendShareNotification(ctx, targetUserId, item, notInLibrary).catch((e) => {
       console.error('Error sending share notification', e);

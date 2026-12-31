@@ -601,7 +601,15 @@
     "com.thetaset.kindred",
     "com.android.systemui",
     "android",
-    "com.android.settings"
+    "com.android.settings",
+    "com.android.phone",
+    "com.android.emergency",
+    "com.android.incallui",
+    "com.samsung.android.incallui",
+    "com.android.deskclock",
+    "com.google.android.deskclock",
+    "com.sec.android.app.clockpackage",
+    "com.oneplus.deskclock"
   ],
   "safetyFloorMacos": [
     "com.apple.finder",

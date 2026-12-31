@@ -71,4 +71,9 @@ export interface AgentSession {
   name?: string;
   createdAt?: string;
   updatedAt?: string;
+  /**
+   * The person this conversation belongs to. Conversations are kept on the device, per person, and
+   * only its owner can open one. Absent on a conversation saved before they were kept per person.
+   */
+  ownerId?: string;
 }

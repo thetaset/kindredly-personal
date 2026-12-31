@@ -9,18 +9,22 @@ import EventAuditService from './record_event.service';
 import {AccessRequestRepo} from '@/db/access_request.repo';
 import {NotificationType} from '@/typing/enum_strings';
 import {escapeHtml} from '@/utils/text_utils';
-import AccessRequestReviewService from './access_request_review.service';
+import AccessRequestReviewService, {type AssistantReviewOutcome} from './access_request_review.service';
 import {
   ASSISTANT_APPROVER_ID,
   assistantReviewHostKey,
   normalizeAccessRequestUrlKey,
 } from 'tset-sharedlib/restrictions/assistantReview';
+import {pageRuleMatches, saysWrongCategory} from 'tset-sharedlib/restrictions/categoryCheck';
 import type {AccessRequestAddResponse, AccessRequestAiReview} from 'tset-sharedlib/api';
 import User from 'tset-sharedlib/schemas/public/User';
 import {container} from '@/inversify.config';
 
 /** How long the assistant's answer to a given site stands. */
 const ASSISTANT_VERDICT_CACHE_DAYS = 7;
+
+/** How long an AI category change to a page keeps the AI from changing the same page again. */
+const CATEGORY_CHANGE_MEMORY_DAYS = 90;
 
 /**
  * How many times one child may ask in a day.
@@ -385,6 +389,24 @@ class AccessRequestService {
     return null;
   }
 
+  /**
+   * Has the AI already changed this page's category for this child?
+   *
+   * Then the next ask goes to a parent. Either they undid the change, and the AI would only make it
+   * again, or it stands and something else holds the page, which another change cannot help.
+   */
+  private async _categoryAlreadyChanged(ctx: RequestContext, pageUrl: string): Promise<boolean> {
+    const since = new Date(Date.now() - CATEGORY_CHANGE_MEMORY_DAYS * 24 * 60 * 60 * 1000);
+    const rows = await this.accessRequests.listRecentTimeRequestsByRequester(ctx.accountId, ctx.currentUserId, since);
+    return (rows as any[]).some((row) => {
+      const aiReview = row?.details?.aiReview as AccessRequestAiReview | undefined;
+      if (aiReview?.decision !== 'reclassify') return false;
+      return aiReview.grantedScope === 'site'
+        ? assistantReviewHostKey(row.details.url) === assistantReviewHostKey(pageUrl)
+        : pageRuleMatches(row.details.url, pageUrl);
+    });
+  }
+
   // ROUTE-METHOD
   async addAccessRequest(
     ctx: RequestContext,
@@ -403,6 +425,7 @@ class AccessRequestService {
     if (
       requestType === 'publishedItem' ||
       requestType === 'item' ||
+      requestType === 'itemContent' ||
       requestType === 'checkpoint' ||
       requestType === 'earnAccess' ||
       requestType === 'pause'
@@ -508,13 +531,21 @@ class AccessRequestService {
       }
     }
 
-    const outcome = await this.reviewService.review(ctx, {
-      url: key,
-      targetUserId: ctx.currentUserId,
-      details,
-      note: message,
-      requestType,
-    });
+    // A time request is filed under the hour it was made (`TIMEREQ_…`), so its page is in the
+    // details. Handing the key to the review as the page is why it never ran before HAT-1579.
+    const pageUrl = requestType === 'time' ? String(details?.url || '') : key;
+    const changedBefore =
+      requestType === 'time' && saysWrongCategory(details) && (await this._categoryAlreadyChanged(ctx, pageUrl));
+
+    const outcome: AssistantReviewOutcome = changedBefore
+      ? {kind: 'skipped', reason: 'already-changed'}
+      : await this.reviewService.review(ctx, {
+          url: pageUrl,
+          targetUserId: ctx.currentUserId,
+          details,
+          note: message,
+          requestType,
+        });
 
     if (outcome.kind === 'decided' && outcome.aiReview.decision === 'approve') {
       let libraryItemId: string | null = null;
@@ -627,7 +658,7 @@ class AccessRequestService {
         reclassifyRuleId = await this.reviewService.applyReclassify(
           ctx,
           ctx.currentUserId,
-          key,
+          pageUrl,
           outcome.aiReview.reclassifiedEduValue!,
           // Same two widths the grant path uses, capped the same way.
           outcome.aiReview.grantedScope || 'specific',
@@ -694,10 +725,10 @@ class AccessRequestService {
         {
           title: 'AI changed a category',
           message: escapeHtml(
-            `${requesterName} was out of time on ${assistantReviewHostKey(key) || key}. ${applied.reasonForParent}`,
+            `${requesterName} was out of time on ${assistantReviewHostKey(pageUrl) || pageUrl}. ${applied.reasonForParent}`,
           ),
-          shortMessage: `Recategorized ${assistantReviewHostKey(key) || key} for ${requesterName}`,
-          refInfo: {requestId, url: key, decision: 'reclassify', targetUserId: ctx.currentUserId},
+          shortMessage: `Recategorized ${assistantReviewHostKey(pageUrl) || pageUrl} for ${requesterName}`,
+          refInfo: {requestId, url: pageUrl, decision: 'reclassify', targetUserId: ctx.currentUserId},
         },
         // Same as the approval above: offered, and refused by the default-off
         // preference until a parent asks for it.
@@ -809,6 +840,8 @@ class AccessRequestService {
     // and an itemId for library-item add requests.
     const isPublishedItemRequest = accessrequest.type === 'publishedItem';
     const isLibraryItemRequest = accessrequest.type === 'item';
+    // An item the library check stopped (HAT-1477): the parent's device writes the allow.
+    const isItemContentRequest = accessrequest.type === 'itemContent';
     const publishedItemName = (accessrequest.details as any)?.srcTitle || 'the item';
     const libraryItemName =
       (accessrequest.details as any)?.srcTitle || (accessrequest.details as any)?.name || 'the item';
@@ -822,6 +855,8 @@ class AccessRequestService {
         message = `Request GRANTED: "${publishedItemName}" was added to your library.`;
       } else if (isLibraryItemRequest) {
         message = `Request GRANTED: "${libraryItemName}" was added to your library.`;
+      } else if (isItemContentRequest) {
+        message = `Request GRANTED: you can open "${libraryItemName}" now.`;
       } else {
         message = `Request GRANTED for <a href="${accessrequest.key}">${accessrequest.key}</a>. `;
       }
@@ -829,7 +864,7 @@ class AccessRequestService {
       title += 'Denied';
       message = isPublishedItemRequest
         ? `Request DENIED for "${publishedItemName}"`
-        : isLibraryItemRequest
+        : isLibraryItemRequest || isItemContentRequest
           ? `Request DENIED for "${libraryItemName}"`
           : `Request DENIED for ${accessrequest.key}`;
     }
@@ -844,7 +879,7 @@ class AccessRequestService {
           ? 'action'
           : isPublishedItemRequest
             ? 'publishedItem'
-            : isLibraryItemRequest
+            : isLibraryItemRequest || isItemContentRequest
               ? 'item'
               : 'url',
         resourceURL: accessrequest.key,

@@ -28,6 +28,8 @@ export const USER_OPTION_SWITCH_KEYS = [
    */
   'aiHelpersEnabled',
   'assistantReviewEnabled',
+  /** AI category check (HAT-1579), on the child's Time limits page. Absent = off. */
+  'categoryCheckEnabled',
   'appEditorEnabled',
   'commandBarEnabled',
   'historySearchEnabled',

@@ -52,6 +52,16 @@ class UserFeedRoute implements Routes {
       }),
     );
 
+    // The signed-in person's own feed: the body names no one, and a user id in it is not read.
+    this.router.post(
+      '/feed/sharedLinks/changes',
+      authenticateJWT,
+      errorHelper(async (req: ApiReq<'/feed/sharedLinks/changes'>, res) => {
+        const results = await this.feedService.listSharedLinkChanges(RequestContext.instance(req), req.body);
+        res.json({success: true, results});
+      }),
+    );
+
     this.router.post(
       '/feed/sharedFeedback/list',
       authenticateJWT,

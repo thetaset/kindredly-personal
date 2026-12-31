@@ -13,6 +13,7 @@ import UserFeedService from './user_feed.service';
 
 import NotificationService from './notification.service';
 import ItemService from './item.service';
+import ChangeLogService from './change_log.service';
 import {config} from '@/config';
 
 import {PostData} from '@/base/post_interfaces';
@@ -27,6 +28,7 @@ import {
   SavePostAttachmentToLibraryRequest,
   SavePostAttachmentToLibraryResponse,
 } from 'tset-sharedlib/api';
+import {familyCopyItemId} from 'tset-sharedlib/post-copy';
 import {urlToKey} from 'tset-sharedlib/text.utils';
 import {filterToFields} from '@/utils/parse_utils';
 
@@ -39,6 +41,7 @@ class PostService {
   private items = new ItemRepo();
   private notificationService = container.resolve(NotificationService);
   private itemService = new ItemService();
+  private changeLogService = new ChangeLogService();
 
   private userFileService = container.resolve(UserFileService);
 
@@ -138,10 +141,21 @@ class PostService {
     return rawId != null ? String(rawId).trim() : '';
   }
 
+  /** The library items a post attaches itself. A link it carries as post-only data gives no one a row. */
+  private getAttachedLibraryItemIds(post: any): string[] {
+    const ids = this.getPostAttachedItems(post)
+      .filter((attachment) => attachment?.type === 'libItem')
+      .map((attachment) => this.getAttachedShareSourceItemId(attachment))
+      .filter((itemId) => !!itemId);
+    return [...new Set(ids)];
+  }
+
   // Within the family a post shares the one item, never a copy (HAT-984). It waits under Not in
   // library, with Add to library on the post, for everyone except a child in library mode: their
-  // library is what lets them open it, so it goes straight in. An encrypted post's adults get view
-  // only, as before. Collections are left alone: sharing one is its own flow.
+  // library is what lets them open it, so a guardian's goes straight in. Anyone else's waits, and
+  // the child asks for it (HAT-1538): a brother or sister must not be able to open a site for them.
+  // An encrypted post's adults get view only, as before. Collections are left alone: sharing one
+  // is its own flow.
   private async shareAttachedItemsWithFamily(
     ctx: RequestContext,
     attachedItems: any[],
@@ -149,6 +163,9 @@ class PostService {
     encrypted: boolean,
   ) {
     const others = recipients.filter((user) => user._id !== ctx.currentUserId);
+    const libraryOnlyChildren = others.filter((user) => this.isRestrictedLibraryOnlyUser(user));
+    // Whoever is sharing now: a guardian adding a child to someone else's post has said yes to it.
+    const sharedByGuardian = libraryOnlyChildren.length > 0 && (await ctx.isAdmin());
     const grants = [
       {
         users: others.filter((user) => user.type !== UserType.restricted),
@@ -156,9 +173,9 @@ class PostService {
         notInLibrary: true,
       },
       {
-        users: others.filter((user) => this.isRestrictedLibraryOnlyUser(user)),
+        users: libraryOnlyChildren,
         permission: PermissionType.viewer,
-        notInLibrary: false,
+        notInLibrary: !sharedByGuardian,
       },
       {
         users: others.filter((user) => user.type === UserType.restricted && !this.isRestrictedLibraryOnlyUser(user)),
@@ -174,10 +191,18 @@ class PostService {
 
       for (const grant of grants) {
         try {
+          let userIds = grant.users.map((user) => user._id);
+          // A child who has it already, through a shared collection say, has nothing to ask for: a
+          // waiting row of their own would make the post say so.
+          if (grant.users === libraryOnlyChildren && !sharedByGuardian) {
+            userIds = await this.withoutItemInLibrary(ctx, attachment.itemId, userIds);
+          } else if (grant.users[0].type !== UserType.restricted) {
+            userIds = await this.withoutOwnCopy(attachment.itemId, userIds);
+          }
           await this.permissionService.shareItemWithUsers(
             ctx,
             attachment.itemId,
-            grant.users.map((user) => user._id),
+            userIds,
             grant.permission,
             true,
             false,
@@ -189,6 +214,38 @@ class PostService {
           // Best-effort for an encrypted post: the post should still be created.
           if (!encrypted) throw e;
         }
+      }
+
+      // A share never changes a row the child already has, so a link that was waiting for them
+      // stayed out while the notice said it was added.
+      if (sharedByGuardian) await this.addWaitingItemForChildren(ctx, attachment.itemId, libraryOnlyChildren);
+    }
+  }
+
+  private async withoutItemInLibrary(ctx: RequestContext, itemId: string, userIds: string[]): Promise<string[]> {
+    const without: string[] = [];
+    for (const userId of userIds) {
+      if (!(await this.permissionService.isInLibraryForUser(ctx, userId, itemId))) without.push(userId);
+    }
+    return without;
+  }
+
+  // An adult who added this link has their own copy of it (HAT-1538). Shared again, the link would
+  // wait under Not in library beside the copy they have.
+  private async withoutOwnCopy(itemId: string, userIds: string[]): Promise<string[]> {
+    const copies = await this.items.findWhereIdIn(userIds.map((userId) => familyCopyItemId(userId, itemId)));
+    const have = new Set(copies.map((copy) => copy._id));
+    return userIds.filter((userId) => !have.has(familyCopyItemId(userId, itemId)));
+  }
+
+  private async addWaitingItemForChildren(ctx: RequestContext, itemId: string, children: Array<{_id: string}>) {
+    for (const child of children) {
+      try {
+        const outcome = await this.itemService.addUserItemsToLibrary(ctx, child._id, [itemId]);
+        if (outcome.added.length > 0) await this.changeLogService.logItemChangeForUserIds([child._id], outcome.added);
+      } catch (e) {
+        // The post exists and the child can still ask; never fail it over this.
+        console.error('Could not add a shared item to a child library', itemId, e);
       }
     }
   }
@@ -215,11 +272,11 @@ class PostService {
     // channel they have saved without a copy of that video existing in their library.
     //
     // The wall is on the receiving side, where it does not depend on the sender's client
-    // being honest: a library-only recipient is granted temp access only for their own or
-    // an account admin's post (ViewPost.canGrantSharedBundleTempAccess), and their save
-    // attempt is answered by saveAttachmentToLibrary with an access request rather than a
-    // save. A modified sender cannot make itself an admin, so refusing the sender here
-    // bought nothing the recipient checks do not already cover.
+    // being honest: a library-only recipient is granted temp access only for an account
+    // admin's post (postAttachmentOpen.canGrantPostLinkAccess), and their save attempt is
+    // answered by saveAttachmentToLibrary with an access request rather than a save, their
+    // own post included. A modified sender cannot make itself an admin, so refusing the
+    // sender here bought nothing the recipient checks do not already cover.
 
     if (!recipientUserIds?.length) {
       return;
@@ -348,22 +405,6 @@ class PostService {
     //Create after because we update attachedItems
     await this.posts.create(info);
 
-    //verify sharedWith
-    const currentUser = await ctx.getCurrentUser();
-
-    const message = `${currentUser.username} shared a post with you. <a href="/kindredapp/#/p/${postId}">View post</a>.`;
-    const emailMessage = `${currentUser.username} shared a post with you. <a href="${config.serverHostname}/kindredapp/#/p/${postId}">View post</a>.`;
-    const notificationData = {
-      title: `New Post share by ${currentUser.username}`,
-      shortMessage: `${currentUser.username} shared a post with you.`,
-      message: message,
-      emailMessage: emailMessage,
-      refInfo: {
-        postId: postId,
-        postUsername: currentUser.username,
-      },
-    };
-
     // Add to user feeds and create lookup(s) for attachment sharing.
     // Note: we intentionally treat cross-account (friend) recipients differently.
     const sharedWithUserMap = new Map<string, {accountId?: string | null; type?: UserType | null; options?: any}>();
@@ -372,31 +413,14 @@ class PostService {
       // Batch the recipient lookups instead of one findById per user (N+1).
       const sharedUsers = await this.users.findWhereIdIn(sharedWith);
       const sharedUserById = new Map(sharedUsers.map((u) => [u._id, u]));
-      for (const userId of sharedWith) {
+      for (const userId of new Set(sharedWith)) {
         const user = sharedUserById.get(userId);
 
         if (user) {
           await this.userFeedService.add(ctx, userId, 'post', postId);
-
-          try {
-            if (userId != ctx.currentUserId) {
-              ctx.cacheUser(user);
-              this.notificationService
-                .addUserNotification(
-                  ctx,
-                  NotificationType.NEW_POST,
-                  ctx.currentUserId,
-                  user.accountId,
-                  userId,
-                  notificationData,
-                  true,
-                )
-                .catch((e) => {
-                  console.log('Error sending friend request notification', e);
-                });
-            }
-          } catch (err) {
-            console.log(err);
+          if (userId != ctx.currentUserId) {
+            ctx.cacheUser(user);
+            this.sendPostNotice(ctx, postId, user);
           }
 
           sharedWithUserMap.set(userId, {accountId: user.accountId, type: user.type, options: user.options});
@@ -411,6 +435,32 @@ class PostService {
     await this.shareAttachedItemsWithFamily(ctx, attachedItems || [], sameAccountRecipients, encrypted);
 
     return postId;
+  }
+
+  // The one notice a post sends each person on it, whatever it has attached (HAT-1538). Never waited
+  // for, and never a reason for the post to fail.
+  private sendPostNotice(ctx: RequestContext, postId: string, recipient: {_id?: string; accountId?: string | null}) {
+    const send = async () => {
+      const sharer = await ctx.getCurrentUser();
+      const says = `${sharer.username} shared a post with you.`;
+      const link = (base: string) => `<a href="${base}/kindredapp/#/p/${postId}">View post</a>`;
+      await this.notificationService.addUserNotification(
+        ctx,
+        NotificationType.NEW_POST,
+        ctx.currentUserId,
+        recipient.accountId,
+        recipient._id,
+        {
+          title: `${sharer.username} shared a post with you`,
+          shortMessage: says,
+          message: `${says} ${link('')}.`,
+          emailMessage: `${says} ${link(config.serverHostname)}.`,
+          refInfo: {postId, postUsername: sharer.username},
+        },
+        true,
+      );
+    };
+    send().catch((e) => console.error('Error sending post notification', e));
   }
 
   /** Attachment types whose payload is a file this service would otherwise upload. */
@@ -565,6 +615,7 @@ class PostService {
 
     const attachedItems = this.getPostAttachedItems(post);
     await this.assertCanShareAttachedLibraryItems(ctx, attachedItems, newlySharedWith);
+    await this.permissionService.takeBackPostShares([postId], this.getAttachedLibraryItemIds(post), noLongerSharedWith);
 
     //Add to user feeds and create list of users to share attachments with
     await this.posts.updateWithId(postId, {sharedWith: sharedWith});
@@ -572,15 +623,15 @@ class PostService {
     for (const userId of newlySharedWith) {
       const user = await this.users.findById(userId);
       if (user) {
-        await this.userFeedService.add(ctx, userId, 'post', postId);
+        const isNewToThem = await this.userFeedService.addPost(ctx, userId, postId);
+        // Taken off and put back is still one post, so still one notice.
+        if (isNewToThem && userId !== ctx.currentUserId) this.sendPostNotice(ctx, postId, user);
         if (user.accountId == ctx.accountId) sameAccountRecipients.push(user);
       }
     }
     for (const userId of noLongerSharedWith) {
       const feed = await this.userFeed.findMany({userId, refType: 'post', refId: postId});
-      if (feed.length > 0) {
-        await this.userFeed.updateWithId(feed[0]._id, {isDeleted: true});
-      }
+      for (const entry of feed) await this.userFeed.updateWithId(entry._id, {isDeleted: true});
     }
 
     await this.shareAttachedItemsWithFamily(ctx, attachedItems, sameAccountRecipients, !!post.encrypted);
@@ -634,7 +685,8 @@ class PostService {
     const isRestrictedLibraryOnly = this.isRestrictedLibraryOnlyUser(currentUser);
     const sharerIsAdminInAccount = !!sharer && sharer.accountId === ctx.accountId && sharer.type === UserType.admin;
 
-    if (isRestrictedLibraryOnly && !isOwnPost && !sharerIsAdminInAccount) {
+    // Their own post too: writing a link down is not a guardian's yes to it (HAT-1538).
+    if (isRestrictedLibraryOnly && !sharerIsAdminInAccount) {
       const requestType = typeof bundleItem.url === 'string' && bundleItem.url.length > 0 ? 'url' : 'item';
       const requestKey =
         requestType === 'url' ? bundleItem.url : `post_attachment_bundle:${request.postId}:${request.bundleId}`;
@@ -679,6 +731,10 @@ class PostService {
     // no group is left with an orphaned thread.
     if (post.shareGroupId) {
       const siblings = await this.posts.findMany({shareGroupId: post.shareGroupId}).where('deletedAt', null);
+      const siblingIds = siblings.map((sibling) => sibling._id);
+      for (const sibling of siblings) {
+        await this.takeBackFromRecipients(siblingIds, sibling);
+      }
       for (const sibling of siblings) {
         await this.posts.updateWithId(sibling._id, {deletedAt});
         const feeds = await this.userFeed.findMany({refType: 'post', refId: sibling._id});
@@ -689,7 +745,16 @@ class PostService {
       return true;
     }
 
+    await this.takeBackFromRecipients([id], post);
     return await this.posts.updateWithId(id, {deletedAt});
+  }
+
+  /** What a post being deleted gave the friends on it, unless another post still does (CRF-15). */
+  private async takeBackFromRecipients(goingIds: string[], post: any) {
+    const itemIds = this.getAttachedLibraryItemIds(post);
+    const recipients = Array.isArray(post.sharedWith) ? post.sharedWith : [];
+    if (itemIds.length === 0 || recipients.length === 0) return;
+    await this.permissionService.takeBackPostShares(goingIds, itemIds, recipients);
   }
 }
 

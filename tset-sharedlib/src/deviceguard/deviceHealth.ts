@@ -41,6 +41,9 @@ export const DEVICE_HEALTH_STATES = [
   'cant-block',
   'web-time-not-reported',
   'protected',
+  // Unlinked at the device itself, which said so in its last heartbeat: nothing is watched there, and
+  // nothing is wrong. Last, so it is never the worst of several.
+  'unlinked',
 ] as const
 
 export type DeviceHealthState = (typeof DEVICE_HEALTH_STATES)[number]
@@ -60,17 +63,28 @@ export type DeviceHealth = {
    * - `noBrowserAttached`: a computer with no browser running Kindredly. Not "removed" (DCP-10).
    * - `kindredlyMissing`: a phone the Kindredly app was uninstalled from.
    * - `watchOnly`: a platform that records app time but cannot block apps.
-   * - `appTimeUnseen`: a Linux desktop that hides the app in front (GNOME or KDE on Wayland), or an
-   *   iPhone, which counts no app time yet (IOSC-11). Blocked apps are still closed; app time is not
-   *   counted.
-   * - `accountIsAdmin`: a child's Linux computer whose account is an administrator, so the child can
-   *   remove the Companion with sudo (HAT-198).
+   * - `appTimeUnseen`: a Linux desktop that hides the app in front (GNOME or KDE on Wayland). Blocked
+   *   apps are still closed; app time is not counted. Never an iPhone, which counts its app time in
+   *   15-minute steps (IOSC-11); one from before `steps` still says `running`.
+   * - `accountIsAdmin`: a child's computer whose account is an administrator, so the child can remove
+   *   the Companion (HAT-198). Supported, and the less secure setup (CHP-1): never a fault.
+   * - `accountAdmin`: the same, with `only` when it is the computer's only administrator, `no` for a
+   *   standard account, and null when not known (an older build sends `accountIsAdmin` on Linux only).
    */
   noBrowserAttached: boolean
   kindredlyMissing: boolean
   watchOnly: boolean
   appTimeUnseen: boolean
   accountIsAdmin: boolean
+  accountAdmin: 'only' | 'yes' | 'no' | null
+}
+
+function accountAdminOf(status: DeviceGuardStatus | null | undefined): 'only' | 'yes' | 'no' | null {
+  const a = status?.accountAdmin
+  if (a === 'only' || a === 'yes' || a === 'no') return a
+  if (status?.accountIsAdmin === true) return 'yes'
+  if (status?.accountIsAdmin === false) return 'no'
+  return null
 }
 
 export function deviceHealth(
@@ -93,9 +107,13 @@ export function deviceHealth(
     noBrowserAttached: desktop && status?.bridgeLive === false,
     kindredlyMissing: !desktop && status?.mainAppPresent === false,
     watchOnly: !!status && !canEnforceAppBlocking(status.platform),
-    appTimeUnseen: status?.detection?.kind === 'running' || status?.platform === 'ios',
-    accountIsAdmin: status?.accountIsAdmin === true,
+    appTimeUnseen: status?.detection?.kind === 'running' && status.platform !== 'ios',
+    accountIsAdmin: accountAdminOf(status) === 'yes' || accountAdminOf(status) === 'only',
+    accountAdmin: accountAdminOf(status),
   } satisfies Omit<DeviceHealth, 'state'>
+
+  // Before silence: a device that said it was unlinked says nothing more, and that is why.
+  if (status?.provisioned === false && receivedAt != null) return { ...base, state: 'unlinked' }
 
   if (!status || receivedAt == null || now - receivedAt > DEVICE_HEALTH_THRESHOLDS.quietGapMs) {
     return { ...base, state: 'not-heard-from' }
